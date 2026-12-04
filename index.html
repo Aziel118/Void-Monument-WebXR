@@ -11,6 +11,36 @@
 @media(max-width:820px){.columns{grid-template-columns:1fr}.gallery figure:nth-child(1),.gallery figure:nth-child(2){grid-column:span 6}.gallery figure:nth-child(3){grid-column:span 12}}
 @media(max-width:430px){.wrap{width:calc(100% - 2rem)}header{gap:.45rem 1rem}nav{gap:.3rem .95rem}.hero{padding-top:2.65rem}h1{font-size:clamp(2.75rem,12.5vw,3.7rem)}.context{grid-template-columns:1fr;gap:.15rem}.context dd+dt{margin-top:.5rem}.gallery{gap:.9rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* The opening reads as one white canvas: title and drawing never share a grid cell. */
+.hero{display:grid;grid-template-columns:minmax(0,.83fr) minmax(0,1.17fr);align-items:center;gap:clamp(1.5rem,4vw,4rem);padding:clamp(2.75rem,6vw,5.35rem) 0 clamp(2.65rem,5.5vw,4.75rem)}
+.hero-copy,.map-figure{min-width:0}
+.hero h1{font-size:clamp(3.25rem,6.25vw,6.6rem);letter-spacing:-.055em}
+.hero h1 span{display:block}
+.hero .intro{font-size:clamp(1.05rem,1.45vw,1.25rem);max-width:42ch}
+.hero .intro strong,.prose strong{color:var(--ink);font-weight:700}
+.map-frame{border:0;padding:0;background:transparent}
+.map-frame img{max-height:none;display:block;width:100%;height:auto}
+.map-figure figcaption{margin-top:.6rem}
+.exhibition-copy{align-self:center}
+.installation .gallery{column-gap:clamp(1rem,4vw,3.75rem);row-gap:clamp(1.4rem,4vw,3rem)}
+.installation .gallery figure:nth-child(1){grid-column:1/span 6}
+.installation .gallery figure:nth-child(2){grid-column:8/span 4;margin-top:clamp(2rem,9vw,7rem)}
+.installation .gallery figure:nth-child(3){grid-column:4/span 9}
+.gallery .photo{border:0}
+.gallery figcaption strong{color:var(--ink);font-weight:650}
+@media(max-width:900px){
+ .hero{grid-template-columns:minmax(0,1fr);gap:1.55rem}
+ .hero h1{font-size:clamp(2.85rem,8.7vw,5.3rem)}
+ .hero h1 span{display:inline}
+ .map-figure{width:min(100%,43rem);justify-self:center}
+}
+@media(max-width:560px){
+ .installation .gallery figure:nth-child(1){grid-column:1/span 10}
+ .installation .gallery figure:nth-child(2){grid-column:5/span 8;margin-top:0}
+ .installation .gallery figure:nth-child(3){grid-column:2/span 11}
+}
+@media(max-width:370px){.hero h1{font-size:2.75rem}}
 </style>
 </head>
 <body>
@@ -20,45 +50,45 @@
 </header>
 <main class="wrap">
 <section class="hero" aria-labelledby="title">
+<div class="hero-copy">
 <p class="eyebrow">Practice-based doctoral research · UAL</p>
-<h1 id="title">Void Monument</h1>
-<p class="intro">A participatory virtual monument for memories of the 2022 Shanghai lockdown.</p>
-<div class="actions"><a class="button" href="./webxr.html">Enter Void Monument</a><a class="plain" href="#exhibition">Watch the film</a></div>
+<h1 id="title"><span>Void</span> <span>Monument</span></h1>
+<p class="intro">What stays with people after a lockdown ends? <i>Void Monument</i> turns <strong>seven people’s memories of Shanghai’s 2022 lockdown</strong> into seven virtual spaces you can explore.</p>
+<div class="actions"><a class="button" href="./webxr.html">Enter Void Monument</a></div>
 <p class="meta experience-note">Explore with a keyboard and mouse, a touchscreen, or a compatible WebXR headset.</p>
+</div>
+<figure class="map-figure" id="spaces">
+<a class="map-frame" href="./gallery-spatial-map.webp" target="_blank" rel="noopener"><img src="./gallery-spatial-map.webp" width="1800" height="1400" alt="Project diagram placing the main monument in the centre and showing links to seven surrounding narrative spaces." fetchpriority="high" decoding="async"></a>
+<figcaption><span>The central monument and its seven narrative spaces</span><a class="plain" href="./gallery-spatial-map.webp" target="_blank" rel="noopener">Open full-size diagram</a></figcaption>
+</figure>
 </section>
 <section id="about" class="section columns" aria-labelledby="overview-title">
 <h2 id="overview-title">Project overview</h2>
 <div class="prose">
-<p><strong>What stays with people after a lockdown ends, and how can they share those experiences on their own terms?</strong> <i>Void Monument</i> began with co-design workshops with seven people who lived through Shanghai’s 2022 lockdown. Participants used drawing, making, everyday objects and sensory recollection to share parts of their experiences.</p>
-<p>I used these accounts to design seven interconnected narrative spaces in Unity. Each space takes up particular details from a participant’s account and reworks them through objects, spatial layout and interaction.</p>
+<p>The project began with <strong>co-design workshops with seven people who lived through the lockdown</strong>. They used drawings, objects and making to share what they remembered, including sensory details that were hard to put into words.</p>
+<p>I used these accounts to design seven interconnected narrative spaces in Unity. Each space translates details from a participant’s account into objects, spatial layout and interaction. From the <strong>central monument</strong>, you can enter the seven spaces in any order and return to revisit a story or choose another route.</p>
 <p>The project asks how a monument might hold memories that are difficult to put into words while leaving room for differences between accounts.</p>
 <dl class="context"><dt>Research, design and development</dt><dd>Yicen (Aziel) Liu</dd><dt>Doctoral affiliation</dt><dd>London College of Communication, University of the Arts London</dd></dl>
 </div>
 </section>
-<section id="spaces" class="section columns" aria-labelledby="spaces-title">
-<div class="space-copy">
-<h2 id="spaces-title">One monument, seven spaces</h2>
-<p>The central monument connects seven narrative spaces. Start at the centre, visit the spaces in any order, and return whenever you want to revisit a story or choose another route.</p>
-<a class="plain" href="./webxr.html">Enter Void Monument</a>
-</div>
-<figure class="map-figure">
-<a class="map-frame" href="./gallery-spatial-map.webp" target="_blank" rel="noopener"><img src="./gallery-spatial-map.webp" width="1800" height="1400" alt="Project diagram placing the main monument in the centre and showing links to seven surrounding narrative spaces." loading="lazy" decoding="async"></a>
-<figcaption><span>Spatial architecture and navigation</span><a class="plain" href="./gallery-spatial-map.webp" target="_blank" rel="noopener">Open full-size diagram</a></figcaption>
-</figure>
-</section>
 <section id="exhibition" class="section columns" aria-labelledby="film-title">
-<div class="exhibition-copy"><div class="exhibition-kicker">Memory Catcher · London, 2026</div><h2 id="film-title">Exhibition film</h2><p class="prose">An animated adaptation of selected scenes was shown at <i>Memory Catcher</i> at Safe House 1. The film offers a way to see the work without a headset.</p><a class="plain" href="#gallery">See installation views</a></div>
+<div class="exhibition-copy">
+<p class="exhibition-kicker">Memory Catcher · Safe House 1, London · 2026</p>
+<h2 id="film-title">Void Monument on screen</h2>
+<p class="prose">This video introduces the <strong>moving-image adaptation</strong> of <i>Void Monument</i>, presented at <i>Memory Catcher</i>. It gives a view of selected scenes outside the headset. In the interactive work, you choose which spaces to enter and when to return to the monument.</p>
+<a class="plain" href="#gallery">See how it was installed</a>
+</div>
 <div class="film">
 <div class="film-media" id="film-player"><img src="./gallery-moving-image.webp" alt="" width="1206" height="538" loading="lazy" decoding="async"><button type="button" class="button" id="play-film">Play exhibition film</button></div>
-<div class="film-footer"><span>Void Monument · exhibition adaptation</span><a class="plain" href="https://youtu.be/sl7aZ4pxTpA?si=EQ5w7ZexjZHBSHly" target="_blank" rel="noopener">Watch on YouTube <span aria-hidden="true">↗</span></a></div>
+<div class="film-footer"><span>Void Monument · video documentation</span><a class="plain" href="https://youtu.be/sl7aZ4pxTpA?si=EQ5w7ZexjZHBSHly" target="_blank" rel="noopener">Watch on YouTube <span aria-hidden="true">↗</span></a></div>
 </div>
 </section>
 <section id="gallery" class="section installation" aria-labelledby="gallery-title">
-<div class="gallery-head"><h2 id="gallery-title">Installation views</h2><p>The installation at <i>Memory Catcher</i>, from the wall as a whole to its individual fragments.</p></div>
+<div class="gallery-head"><h2 id="gallery-title">Installation views</h2><p>A view of the whole wall, a close-up of a fragment, and the lines that connect the pieces at <i>Memory Catcher</i>.</p></div>
 <div class="gallery">
-<figure><a class="photo" href="./gallery-installation-overview.webp" target="_blank" rel="noopener"><img src="./gallery-installation-overview.webp" width="800" height="1200" loading="lazy" decoding="async" alt="A wide view of the installation wall, with small objects connected by thin lines."></a><figcaption>Installation overview</figcaption></figure>
-<figure><a class="photo" href="./gallery-fragment.webp" target="_blank" rel="noopener"><img src="./gallery-fragment.webp" width="800" height="1200" loading="lazy" decoding="async" alt="Close-up of a translucent mounted object and a small blue fragment on the wall."></a><figcaption>Individual fragments</figcaption></figure>
-<figure><a class="photo" href="./gallery-connections.webp" target="_blank" rel="noopener"><img src="./gallery-connections.webp" width="1500" height="1000" loading="lazy" decoding="async" alt="A horizontal view of translucent fragments connected by blue lines across the gallery wall."></a><figcaption>Connections across the wall</figcaption></figure>
+<figure><a class="photo" href="./gallery-installation-overview.webp" target="_blank" rel="noopener"><img src="./gallery-installation-overview.webp" width="800" height="1200" loading="lazy" decoding="async" alt="A wide view of the installation wall, with small objects connected by thin lines."></a><figcaption><strong>The installation wall</strong></figcaption></figure>
+<figure><a class="photo" href="./gallery-fragment.webp" target="_blank" rel="noopener"><img src="./gallery-fragment.webp" width="800" height="1200" loading="lazy" decoding="async" alt="Close-up of a translucent mounted object and a small blue fragment on the wall."></a><figcaption><strong>A fragment up close</strong></figcaption></figure>
+<figure><a class="photo" href="./gallery-connections.webp" target="_blank" rel="noopener"><img src="./gallery-connections.webp" width="1500" height="1000" loading="lazy" decoding="async" alt="A horizontal view of translucent fragments connected by blue lines across the gallery wall."></a><figcaption><strong>Connections across the wall</strong></figcaption></figure>
 </div>
 </section>
 </main>
