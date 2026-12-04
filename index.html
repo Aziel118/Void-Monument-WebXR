@@ -322,6 +322,20 @@ nav a{font-weight:500}
 }
 .reading-strip .hero-question{text-align:center}
 
+
+/* On phones, preserve visible artwork on both sides without shrinking the type. */
+@media(max-width:600px){
+ body::before{
+   position:fixed;
+   background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.16)),
+     url("./gallery-overview-artwork.webp") 62% 48% / cover no-repeat;
+ }
+ .reading-strip{--art-gutter:clamp(1.3rem,7.6vw,2.65rem);width:calc(100% - var(--art-gutter) - var(--art-gutter))}
+ .reading-strip .wrap{width:calc(100% - clamp(1.2rem,5.4vw,1.7rem))}
+ .reading-strip .hero.stage{padding-inline:.65rem}
+ .reading-strip .context{grid-template-columns:1fr;gap:.2rem}
+ .reading-strip .context dd+dt{margin-top:.4rem}
+}
 </style>
 </head>
 <body>
