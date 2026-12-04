@@ -147,17 +147,36 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 .hero .intro{font-family:var(--reading)}
 .hero .hero-question{font-family:var(--display);font-weight:300;font-size:.86em;line-height:1.4;margin-bottom:.45rem}
-.overview.columns{grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);grid-template-areas:"copy heading" "copy figure";column-gap:clamp(2rem,7vw,6rem);row-gap:1.1rem;align-content:start;align-items:start}
+.overview.columns{grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);grid-template-areas:"copy heading";column-gap:clamp(2rem,7vw,6rem);row-gap:1.1rem;align-content:start;align-items:start}
 .overview h2{grid-area:heading}
 .overview .prose{grid-area:copy}
-.overview-visual{grid-area:figure;max-width:24rem}
-.overview-visual a{display:block}
-.overview-visual figcaption{margin-top:.48rem}
+
+
+
 @media(max-width:820px){
- .overview.columns{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "copy" "figure"}
- .overview-visual{margin-top:.35rem;max-width:min(100%,24rem)}
+ .overview.columns{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "copy"}
+
 }
 @media(max-width:900px){.hero h1{font-size:clamp(1.9rem,6.45vw,3.85rem)}}
+
+.hero-copy{container-type:inline-size}
+.hero h1{white-space:nowrap;text-wrap:nowrap;overflow-wrap:normal}
+@supports(font-size:1cqi){
+ .hero h1{font-size:min(clamp(2.15rem,3.98vw,4.5rem),10.45cqi)}
+ @media(max-width:900px){.hero h1{font-size:min(clamp(1.9rem,8.4vw,3.85rem),10.45cqi)}}
+}
+.overview.columns{position:relative;isolation:isolate}
+.overview.columns::before{
+ content:"";position:absolute;z-index:-1;pointer-events:none;inset:0 0 0 45%;
+ background:
+   linear-gradient(90deg,#fff 0%,rgba(255,255,255,.86) 16%,rgba(255,255,255,0) 65%,rgba(255,255,255,.1) 90%,#fff 100%),
+   linear-gradient(180deg,#fff 0%,rgba(255,255,255,.5) 17%,rgba(255,255,255,0) 48%,rgba(255,255,255,.22) 75%,#fff 100%),
+   url("./gallery-overview-artwork.webp") center 51% / cover no-repeat;
+ opacity:.67
+}
+@media(max-width:820px){
+ .overview.columns::before{inset:24% 0 0 0;opacity:.36}
+}
 </style>
 </head>
 <body>
@@ -187,10 +206,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <p>The project asks how a monument might hold memories that are difficult to put into words while leaving room for differences between accounts.</p>
 <dl class="context"><dt>Research, design and development</dt><dd>Yicen (Aziel) Liu</dd><dt>Doctoral affiliation</dt><dd>London College of Communication, University of the Arts London</dd></dl>
 </div>
-<figure class="overview-visual">
-<a href="./gallery-overview-artwork.webp" target="_blank" rel="noopener"><img src="./gallery-overview-artwork.webp" width="1560" height="2048" loading="lazy" decoding="async" alt="A pale, grainy collage with fragments of spaces and a monument outlined in turquoise. Open the full-size artwork."></a>
-<figcaption><i>Void Monument</i>, 2026</figcaption>
-</figure>
 </section>
 <section id="exhibition" class="section columns" aria-labelledby="film-title">
 <div class="exhibition-copy">
