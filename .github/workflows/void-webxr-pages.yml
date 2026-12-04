@@ -14,12 +14,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Download the versioned website bundles
+      - name: Download versioned website bundles
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p bundles
+          mkdir -p bundles patch
           gh release download pages-build-1 --repo "$GITHUB_REPOSITORY" --pattern 'void-pages-*.zip' --dir bundles
+          gh release download pages-touch-2 --repo "$GITHUB_REPOSITORY" --pattern 'void-touch-*.zip' --dir patch
       - name: Assemble and validate the website
         run: |
           python3 - <<'PY'
@@ -27,17 +28,31 @@ jobs:
           from zipfile import ZipFile
           out = Path('site')
           out.mkdir()
-          files = sorted(Path('bundles').glob('void-pages-*.zip'))
-          assert len(files) == 5, 'Expected five checked release bundles'
-          seen = set()
-          for filename in files:
-              with ZipFile(filename) as archive:
-                  for entry in archive.infolist():
-                      name = entry.filename
-                      assert name not in {'.', '..'} and name == Path(name).name and not entry.is_dir() and name not in seen
-                      seen.add(name)
-                      (out / name).write_bytes(archive.read(entry))
-          assert len(seen) == 50 and {'index.html','webxr.html','.nojekyll'} <= seen
+          def extract(folder, prefix, expected_bundles, expected_files, replace=()):
+              files = sorted(Path(folder).glob(prefix + '*.zip'))
+              assert len(files) == expected_bundles
+              seen = set()
+              for filename in files:
+                  with ZipFile(filename) as archive:
+                      for entry in archive.infolist():
+                          name = entry.filename
+                          assert name not in {'.', '..'} and name == Path(name).name and not entry.is_dir() and name not in seen
+                          target = out / name
+                          assert not target.exists() or name in replace
+                          seen.add(name)
+                          target.write_bytes(archive.read(entry))
+              assert len(seen) == expected_files
+              return seen
+          extract('bundles', 'void-pages-', 5, 50)
+          patch = extract('patch', 'void-touch-', 4, 25, ('index.html', 'webxr.html'))
+          for model in ('MainArtifact', 'P1', 'P2', 'P3', 'P5', 'P6', 'P7'):
+              assert any(name.startswith('v2-' + model + '.glb') for name in patch)
+              for old in out.glob(model + '.glb.part*.bin'):
+                  old.unlink()
+          for old in out.glob('experience-*'):
+              if old.name not in patch:
+                  old.unlink()
+          assert {'index.html','webxr.html','.nojekyll'} <= {p.name for p in out.iterdir()}
           PY
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
