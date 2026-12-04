@@ -1,0 +1,58 @@
+name: Publish Void Monument WebXR
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/void-webxr-pages.yml']
+permissions: {}
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download the versioned website bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bundles
+          gh release download pages-build-1 --repo "$GITHUB_REPOSITORY" --pattern 'void-pages-*.zip' --dir bundles
+      - name: Assemble and validate the website
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          out = Path('site')
+          out.mkdir()
+          files = sorted(Path('bundles').glob('void-pages-*.zip'))
+          assert len(files) == 5, 'Expected five checked release bundles'
+          seen = set()
+          for filename in files:
+              with ZipFile(filename) as archive:
+                  for entry in archive.infolist():
+                      name = entry.filename
+                      assert name not in {'.', '..'} and name == Path(name).name and not entry.is_dir() and name not in seen
+                      seen.add(name)
+                      (out / name).write_bytes(archive.read(entry))
+          assert len(seen) == 50 and {'index.html','webxr.html','.nojekyll'} <= seen
+          PY
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
