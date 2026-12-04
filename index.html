@@ -207,22 +207,18 @@ nav a{font-weight:500}
 }
 
 
-/* Soft white backing follows the readable blocks, not the page frame. */
-.reading-strip{background:transparent}
+/* A single paper silhouette, with a soft shoulder as the content widens. */
+.reading-strip{position:relative;isolation:isolate;background:linear-gradient(90deg,transparent,#fff 3%,#fff 97%,transparent)}
 .reading-strip .hero.stage{background:transparent;border-bottom:0}
 .reading-strip .hero-copy{background:none}
 .reading-strip main>section{border-top:0}
 .reading-strip header,.reading-strip footer{border-color:transparent}
-.reading-strip :is(header,footer,.hero-copy,#spaces figcaption,#spaces .map-frame,#about h2,#about .prose,.exhibition-copy,#gallery){
- position:relative;isolation:isolate
-}
-.reading-strip :is(header,footer,.hero-copy,#spaces figcaption,#spaces .map-frame,#about h2,#about .prose,.exhibition-copy,#gallery)::before{
- content:"";position:absolute;inset:-.3rem -.45rem;z-index:-1;pointer-events:none;
- background:#fff;border-radius:1rem;box-shadow:0 0 clamp(1.15rem,2.7vw,2.5rem) clamp(.5rem,1.5vw,1.3rem) #fff
-}
-.reading-strip .hero-copy::before{inset:-.9rem 0}
-.reading-strip #gallery::before{inset:.85rem -.3rem}
 .reading-strip #about h2{width:fit-content;max-width:100%}
+.paper-silhouette{display:none;position:absolute;inset-block:0;left:50%;transform:translateX(-50%);width:calc(100% + 5rem);height:100%;z-index:-1;pointer-events:none}
+@media(min-width:961px){
+ .reading-strip.has-paper-silhouette{background:none}
+ .has-paper-silhouette .paper-silhouette{display:block}
+}
 .opening-map .map-figure{max-width:none;grid-template-columns:minmax(0,1fr);gap:clamp(.8rem,2vw,1.4rem)}
 .opening-map figcaption{width:100%;grid-area:1/1}
 .opening-map .map-copy{max-width:62ch}
@@ -232,16 +228,12 @@ nav a{font-weight:500}
  text-align:justify;text-align-last:start;hyphens:auto
 }
 .reading-strip .hero-question{text-align:center}
-@media(max-width:560px){
- .reading-strip :is(header,footer,.hero-copy,#spaces figcaption,#spaces .map-frame,#about h2,#about .prose,.exhibition-copy,#gallery)::before{
-   box-shadow:0 0 .9rem .45rem #fff
- }
- .reading-strip .hero-copy::before{inset:-.55rem 0}
-}
+
 </style>
 </head>
 <body>
 <div class="reading-strip">
+<svg class="paper-silhouette" aria-hidden="true" focusable="false" preserveAspectRatio="none"><defs><filter id="paper-feather" x="-25%" y="-10%" width="150%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="10"></feGaussianBlur></filter></defs><path fill="#fff" filter="url(#paper-feather)"></path></svg>
 <header class="wrap">
 <p>Yicen (Aziel) Liu</p>
 <nav aria-label="Project navigation"><a href="#about">Overview</a><a href="#spaces">Spatial map</a><a href="#exhibition">Exhibition</a></nav>
@@ -295,6 +287,49 @@ nav a{font-weight:500}
 <footer class="wrap">Yicen (Aziel) Liu · <a href="https://orcid.org/0009-0007-0886-2149">ORCID</a></footer>
 </div>
 <script>
+
+(() => {
+ const strip=document.querySelector('.reading-strip');
+ const svg=strip.querySelector('.paper-silhouette');
+ const path=svg.querySelector('path');
+ const hero=strip.querySelector('.hero-copy');
+ const map=strip.querySelector('#spaces');
+ const header=strip.querySelector('header');
+ const wide=window.matchMedia('(min-width:961px)');
+ function draw(){
+   if (!wide.matches) return;
+   const outerRect=strip.getBoundingClientRect();
+   const heroRect=hero.getBoundingClientRect();
+   const mapRect=map.getBoundingClientRect();
+   const headerRect=header.getBoundingClientRect();
+   const w=outerRect.width+80,h=outerRect.height,c=w/2;
+   if(!w||!h) return;
+   const outerHalf=Math.max(headerRect.width,mapRect.width)/2+29;
+   const innerHalf=Math.min(outerHalf,heroRect.width/2+31);
+   const points=[
+    [-48,outerHalf],
+    [headerRect.bottom-outerRect.top+3,outerHalf],
+    [heroRect.top-outerRect.top-10,innerHalf],
+    [heroRect.bottom-outerRect.top+13,innerHalf],
+    [Math.max(heroRect.bottom-outerRect.top+35,mapRect.top-outerRect.top+3),outerHalf],
+    [h+48,outerHalf]
+   ];
+   function side(list,sign){
+     return list.slice(1).map((p,i)=>{
+       const a=list[i],d=(p[0]-a[0])*.52,x1=c+sign*a[1],x2=c+sign*p[1];
+       return 'C '+x1+' '+(a[0]+d)+' '+x2+' '+(p[0]-d)+' '+x2+' '+p[0];
+     }).join(' ');
+   }
+   svg.setAttribute('viewBox','0 0 '+w+' '+h);
+   path.setAttribute('d','M '+(c-outerHalf)+' -48 '+side(points,-1)+' L '+(c+outerHalf)+' '+(h+48)+' '+side(points.slice().reverse(),1)+' Z');
+   strip.classList.add('has-paper-silhouette');
+ }
+ draw();
+ window.addEventListener('resize',draw,{passive:true});
+ if('ResizeObserver' in window){const watcher=new ResizeObserver(draw);[strip,hero,header].forEach(el=>watcher.observe(el));}
+ if(document.fonts)document.fonts.ready.then(draw);
+})();
+
 document.getElementById('play-film').addEventListener('click',function(){
  const player=document.createElement('iframe');
  player.title='Void Monument projection animation on YouTube';
