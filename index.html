@@ -206,6 +206,14 @@ nav a{font-weight:500}
  .opening-map .map-copy{max-width:none}
 }
 
+
+/* Feather only outside the reading column; its text stays on solid white. */
+.reading-strip{--edge-feather:clamp(2.75rem,5.6vw,5.5rem)}
+.reading-strip::before,.reading-strip::after{content:"";position:absolute;inset-block:0;width:var(--edge-feather);pointer-events:none}
+.reading-strip::before{right:100%;background:linear-gradient(to left,#fff 0%,rgba(255,255,255,.91) 15%,rgba(255,255,255,.54) 48%,rgba(255,255,255,.13) 80%,transparent 100%)}
+.reading-strip::after{left:100%;background:linear-gradient(to right,#fff 0%,rgba(255,255,255,.91) 15%,rgba(255,255,255,.54) 48%,rgba(255,255,255,.13) 80%,transparent 100%)}
+@media(max-width:960px){.reading-strip{--edge-feather:min(4vw,2.5rem)}}
+@media(max-width:560px){.reading-strip{--edge-feather:.5rem}}
 </style>
 </head>
 <body>
