@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/void-webxr-pages.yml']
+    paths: ['.github/workflows/void-webxr-pages.yml', 'index.html', 'gallery-*.webp']
 permissions: {}
 concurrency:
   group: github-pages
@@ -14,6 +14,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Read the portfolio homepage
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download versioned website bundles
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +58,11 @@ jobs:
                   old.unlink()
           assert {'index.html','webxr.html','.nojekyll'} <= {p.name for p in out.iterdir()}
           PY
+      - name: Include the current homepage and gallery
+        run: |
+          cp index.html gallery-*.webp site/
+          test -s site/gallery-spatial-map.webp
+          test -s site/webxr.html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
