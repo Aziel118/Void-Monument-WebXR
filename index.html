@@ -165,17 +165,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  .hero h1{font-size:min(clamp(2.15rem,3.98vw,4.5rem),10.45cqi)}
  @media(max-width:900px){.hero h1{font-size:min(clamp(1.9rem,8.4vw,3.85rem),10.45cqi)}}
 }
-.overview.columns{position:relative;isolation:isolate}
-.overview.columns::before{
- content:"";position:absolute;z-index:-1;pointer-events:none;inset:0 0 0 45%;
+/* One continuous, translucent artwork layer behind the complete portfolio. */
+body{position:relative;isolation:isolate}
+body::before{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
  background:
-   linear-gradient(90deg,#fff 0%,rgba(255,255,255,.86) 16%,rgba(255,255,255,0) 65%,rgba(255,255,255,.1) 90%,#fff 100%),
-   linear-gradient(180deg,#fff 0%,rgba(255,255,255,.5) 17%,rgba(255,255,255,0) 48%,rgba(255,255,255,.22) 75%,#fff 100%),
-   url("./gallery-overview-artwork.webp") center 51% / cover no-repeat;
- opacity:.67
+   linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,0) 28%,rgba(255,255,255,.34) 54%,rgba(255,255,255,.85) 83%,#fff 100%),
+   linear-gradient(90deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.62) 36%,rgba(255,255,255,.28) 100%),
+   url("./gallery-overview-artwork.webp") 80% 50% / cover no-repeat;
 }
+.map-frame img{mix-blend-mode:multiply}
 @media(max-width:820px){
- .overview.columns::before{inset:24% 0 0 0;opacity:.36}
+ body::before{
+   background:
+     linear-gradient(180deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.69) 30%,rgba(255,255,255,.84) 62%,#fff 100%),
+     url("./gallery-overview-artwork.webp") 74% 50% / cover no-repeat;
+ }
 }
 </style>
 </head>
