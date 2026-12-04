@@ -207,13 +207,37 @@ nav a{font-weight:500}
 }
 
 
-/* Feather only outside the reading column; its text stays on solid white. */
-.reading-strip{--edge-feather:clamp(2.75rem,5.6vw,5.5rem)}
-.reading-strip::before,.reading-strip::after{content:"";position:absolute;inset-block:0;width:var(--edge-feather);pointer-events:none}
-.reading-strip::before{right:100%;background:linear-gradient(to left,#fff 0%,rgba(255,255,255,.91) 15%,rgba(255,255,255,.54) 48%,rgba(255,255,255,.13) 80%,transparent 100%)}
-.reading-strip::after{left:100%;background:linear-gradient(to right,#fff 0%,rgba(255,255,255,.91) 15%,rgba(255,255,255,.54) 48%,rgba(255,255,255,.13) 80%,transparent 100%)}
-@media(max-width:960px){.reading-strip{--edge-feather:min(4vw,2.5rem)}}
-@media(max-width:560px){.reading-strip{--edge-feather:.5rem}}
+/* Soft white backing follows the readable blocks, not the page frame. */
+.reading-strip{background:transparent}
+.reading-strip .hero.stage{background:transparent;border-bottom:0}
+.reading-strip .hero-copy{background:none}
+.reading-strip main>section{border-top:0}
+.reading-strip header,.reading-strip footer{border-color:transparent}
+.reading-strip :is(header,footer,.hero-copy,#spaces figcaption,#spaces .map-frame,#about h2,#about .prose,.exhibition-copy,#gallery){
+ position:relative;isolation:isolate
+}
+.reading-strip :is(header,footer,.hero-copy,#spaces figcaption,#spaces .map-frame,#about h2,#about .prose,.exhibition-copy,#gallery)::before{
+ content:"";position:absolute;inset:-.3rem -.45rem;z-index:-1;pointer-events:none;
+ background:#fff;border-radius:1rem;box-shadow:0 0 clamp(1.15rem,2.7vw,2.5rem) clamp(.5rem,1.5vw,1.3rem) #fff
+}
+.reading-strip .hero-copy::before{inset:-.9rem 0}
+.reading-strip #gallery::before{inset:.85rem -.3rem}
+.reading-strip #about h2{width:fit-content;max-width:100%}
+.opening-map .map-figure{max-width:none;grid-template-columns:minmax(0,1fr);gap:clamp(.8rem,2vw,1.4rem)}
+.opening-map figcaption{width:100%;grid-area:1/1}
+.opening-map .map-copy{max-width:62ch}
+.opening-map .map-frame{width:100%;max-width:none;grid-area:2/1;justify-self:stretch}
+.opening-map .map-frame img{width:100%;height:auto;max-height:none}
+.reading-strip :is(.intro,.experience-note,.map-copy,.prose p,.exhibition-copy p.prose,.gallery-head p){
+ text-align:justify;text-align-last:start;hyphens:auto
+}
+.reading-strip .hero-question{text-align:center}
+@media(max-width:560px){
+ .reading-strip :is(header,footer,.hero-copy,#spaces figcaption,#spaces .map-frame,#about h2,#about .prose,.exhibition-copy,#gallery)::before{
+   box-shadow:0 0 .9rem .45rem #fff
+ }
+ .reading-strip .hero-copy::before{inset:-.55rem 0}
+}
 </style>
 </head>
 <body>
