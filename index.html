@@ -339,16 +339,16 @@ nav a{font-weight:500}
 /* A single frosted sheet: softly reveal the artwork without blurring the text. */
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  .reading-strip{
-  background:linear-gradient(90deg,rgb(255 255 255 / .71),rgb(255 255 255 / .84) 15%,rgb(255 255 255 / .84) 85%,rgb(255 255 255 / .71));
-  -webkit-backdrop-filter:blur(16px) saturate(.88);
-  backdrop-filter:blur(16px) saturate(.88);
+  background:linear-gradient(90deg,rgb(255 255 255 / .31),rgb(255 255 255 / .52) 15%,rgb(255 255 255 / .52) 85%,rgb(255 255 255 / .31));
+  -webkit-backdrop-filter:blur(22px) saturate(.86) contrast(.64) brightness(1.1);
+  backdrop-filter:blur(22px) saturate(.86) contrast(.64) brightness(1.1);
   box-shadow:inset 1px 0 rgb(255 255 255 / .72),inset -1px 0 rgb(255 255 255 / .72);
  }
  @media(max-width:600px){
   .reading-strip{
-   background:linear-gradient(90deg,rgb(255 255 255 / .77),rgb(255 255 255 / .85) 14%,rgb(255 255 255 / .85) 86%,rgb(255 255 255 / .77));
-   -webkit-backdrop-filter:blur(11px) saturate(.88);
-   backdrop-filter:blur(11px) saturate(.88);
+   background:linear-gradient(90deg,rgb(255 255 255 / .40),rgb(255 255 255 / .56) 14%,rgb(255 255 255 / .56) 86%,rgb(255 255 255 / .40));
+   -webkit-backdrop-filter:blur(15px) saturate(.86) contrast(.64) brightness(1.1);
+   backdrop-filter:blur(15px) saturate(.86) contrast(.64) brightness(1.1);
   }
  }
  @media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
