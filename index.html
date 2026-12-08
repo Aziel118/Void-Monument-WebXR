@@ -358,24 +358,21 @@ nav a{font-weight:500}
   .reading-strip{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
  }
 }
-/* A quiet thread for the four sections, echoing the installation wall. */
-.reading-strip main{position:relative}
-.section-thread{position:absolute;inset:0;pointer-events:none;--thread-x:clamp(.52rem,1.75vw,1.6rem);--thread-ink:#97677a}
-.section-thread[hidden]{display:none}
-.section-thread::before{content:"";position:absolute;left:var(--thread-x);top:var(--thread-start);height:calc(var(--thread-end) - var(--thread-start));width:1px;background:linear-gradient(#916476ba,#91647660 50%,#916476ba);transform:translateX(-50%)}
-.section-thread i{position:absolute;left:var(--thread-x);width:.34rem;height:.34rem;border:1px solid var(--thread-ink);border-radius:50%;background:#f1e8ed;transform:translate(-50%,-50%)}
-@media(max-width:600px){.section-thread{--thread-x:.34rem}.section-thread i{width:.25rem;height:.25rem}}
-@media(prefers-contrast:more){.section-thread{--thread-ink:#694857}.section-thread::before{background:var(--thread-ink)}}
+/* A drawn line behind the frosted sheet, like the thread on the installation wall. */
+.exhibition-thread{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:0;pointer-events:none;overflow:hidden}
+.reading-strip{z-index:1}
+.exhibition-thread path{fill:none;stroke:#587987;stroke-opacity:.77;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+@media(max-width:600px){.exhibition-thread path{stroke-width:2.9}}
 </style>
 </head>
 <body>
+<svg class="exhibition-thread" aria-hidden="true" focusable="false" preserveAspectRatio="none"><path d=""></path></svg>
 <div class="reading-strip">
 <header class="wrap">
 <p>Yicen (Aziel) Liu</p>
 <nav aria-label="Project navigation"><a href="#about">Overview</a><a href="#spaces">Spatial map</a><a href="#exhibition">Exhibition</a></nav>
 </header>
 <main>
-<div class="section-thread" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
 <section class="hero stage" aria-labelledby="title">
 <div class="hero-copy">
 <p class="eyebrow">Practice-based doctoral research · UAL</p>
@@ -424,30 +421,55 @@ nav a{font-weight:500}
 <footer class="wrap">Yicen (Aziel) Liu · <a href="https://orcid.org/0009-0007-0886-2149">ORCID</a></footer>
 </div>
 <script>
-const thread=document.querySelector('.section-thread');
-const threadHeadings=['map-label','overview-title','film-title','gallery-title'].map(id=>document.getElementById(id));
-function alignSectionThread(){
- const base=thread.parentElement.getBoundingClientRect().top;
- const y=threadHeadings.map(heading=>{
-  const box=heading.getBoundingClientRect();
-  const line=parseFloat(getComputedStyle(heading).lineHeight)||box.height;
-  return box.top-base+Math.min(line,box.height)/2;
- });
- if(y.some((n,i)=>i&&n<=y[i-1])){thread.hidden=true;return}
- thread.style.setProperty('--thread-start',y[0]+'px');
- thread.style.setProperty('--thread-end',y[3]+'px');
- [...thread.children].forEach((node,i)=>node.style.top=y[i]+'px');
- thread.hidden=false;
+const threadDrawing=document.querySelector('.exhibition-thread');
+const glassSheet=document.querySelector('.reading-strip');
+const threadSections=['spaces','about','exhibition','gallery'].map(id=>document.getElementById(id));
+function drawExhibitionThread(){
+ const paper=document.body.getBoundingClientRect();
+ const g=glassSheet.getBoundingClientRect();
+ const [map,about,film,gallery]=threadSections.map(section=>section.getBoundingClientRect());
+ const w=paper.width,h=paper.height;
+ const l=g.left-paper.left,r=g.right-paper.left, span=r-l;
+ const space=Math.min(l,w-r);
+ const s=Math.max(4,Math.min(78,space*.72));
+ const first=map.top-paper.top+Math.min(52,map.height*.12);
+ const a=(map.bottom+about.top)/2-paper.top;
+ const b=(about.bottom+film.top)/2-paper.top;
+ const c=(film.bottom+gallery.top)/2-paper.top;
+ const last=gallery.top-paper.top+gallery.height*.58;
+ const ha=a-first,hb=b-a,hc=c-b,hd=last-c;
+ if(!w||!h||Math.min(ha,hb,hc,hd)<=0)return;
+ const f=n=>Number(n.toFixed(1));
+ const p=(x,y)=>f(x)+','+f(y);
+ const d=[
+  'M',p(l-s*.43,first),
+  'C',p(l-s*.97,first+ha*.07),p(l-s*.84,first+ha*.17),p(l-s*.40,first+ha*.24),
+  'S',p(l+s*.37,first+ha*.38),p(l-s*.35,first+ha*.51),
+  'C',p(l-s*.90,first+ha*.62),p(l-s*.69,a-34),p(l+s*.17,a-12),
+  'C',p(l+span*.23,a+13),p(l+span*.67,a-37),p(r-s*.06,a+4),
+  'C',p(r+s*.78,a+29),p(r+s*.88,a+hb*.17),p(r+s*.62,a+hb*.28),
+  'S',p(r-s*.25,a+hb*.50),p(r+s*.36,a+hb*.63),
+  'C',p(r+s*.97,a+hb*.78),p(r+s*.91,b-37),p(r-s*.10,b-12),
+  'C',p(l+span*.71,b+13),p(l+span*.29,b-32),p(l+s*.06,b+3),
+  'C',p(l-s*.71,b+29),p(l-s*.79,b+hc*.22),p(l-s*.44,b+hc*.38),
+  'S',p(l+s*.34,b+hc*.63),p(l-s*.16,b+hc*.76),
+  'C',p(l-s*.56,b+hc*.89),p(l-s*.45,c-17),p(l+s*.32,c-10),
+  'C',p(l+span*.28,c+17),p(l+span*.69,c-26),p(r+s*.12,c+10),
+  'C',p(r+s*.79,c+31),p(r+s*.80,c+hd*.27),p(r+s*.44,c+hd*.45),
+  'S',p(r+s*.11,c+hd*.82),p(r-s*.20,last)
+ ].join(' ');
+ threadDrawing.setAttribute('viewBox','0 0 '+f(w)+' '+f(h));
+ threadDrawing.querySelector('path').setAttribute('d',d);
 }
-if(thread&&threadHeadings.every(Boolean)){
- alignSectionThread();
+if(threadDrawing&&glassSheet&&threadSections.every(Boolean)){
+ drawExhibitionThread();
  if('ResizeObserver' in window){
-  const observer=new ResizeObserver(alignSectionThread);
-  observer.observe(thread.parentElement);
-  threadHeadings.forEach(heading=>observer.observe(heading.closest('section')));
+  const observer=new ResizeObserver(drawExhibitionThread);
+  observer.observe(glassSheet);
+  threadSections.forEach(section=>observer.observe(section));
  }
- window.addEventListener('resize',alignSectionThread,{passive:true});
- document.fonts?.ready.then(alignSectionThread);
+ window.addEventListener('resize',drawExhibitionThread,{passive:true});
+ document.fonts?.ready.then(drawExhibitionThread);
 }
 document.getElementById('play-film').addEventListener('click',function(){
  const player=document.createElement('iframe');
