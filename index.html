@@ -358,6 +358,14 @@ nav a{font-weight:500}
   .reading-strip{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
  }
 }
+/* A quiet thread for the four sections, echoing the installation wall. */
+.reading-strip main{position:relative}
+.section-thread{position:absolute;inset:0;pointer-events:none;--thread-x:clamp(.52rem,1.75vw,1.6rem);--thread-ink:#97677a}
+.section-thread[hidden]{display:none}
+.section-thread::before{content:"";position:absolute;left:var(--thread-x);top:var(--thread-start);height:calc(var(--thread-end) - var(--thread-start));width:1px;background:linear-gradient(#916476ba,#91647660 50%,#916476ba);transform:translateX(-50%)}
+.section-thread i{position:absolute;left:var(--thread-x);width:.34rem;height:.34rem;border:1px solid var(--thread-ink);border-radius:50%;background:#f1e8ed;transform:translate(-50%,-50%)}
+@media(max-width:600px){.section-thread{--thread-x:.34rem}.section-thread i{width:.25rem;height:.25rem}}
+@media(prefers-contrast:more){.section-thread{--thread-ink:#694857}.section-thread::before{background:var(--thread-ink)}}
 </style>
 </head>
 <body>
@@ -367,6 +375,7 @@ nav a{font-weight:500}
 <nav aria-label="Project navigation"><a href="#about">Overview</a><a href="#spaces">Spatial map</a><a href="#exhibition">Exhibition</a></nav>
 </header>
 <main>
+<div class="section-thread" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
 <section class="hero stage" aria-labelledby="title">
 <div class="hero-copy">
 <p class="eyebrow">Practice-based doctoral research · UAL</p>
@@ -415,6 +424,31 @@ nav a{font-weight:500}
 <footer class="wrap">Yicen (Aziel) Liu · <a href="https://orcid.org/0009-0007-0886-2149">ORCID</a></footer>
 </div>
 <script>
+const thread=document.querySelector('.section-thread');
+const threadHeadings=['map-label','overview-title','film-title','gallery-title'].map(id=>document.getElementById(id));
+function alignSectionThread(){
+ const base=thread.parentElement.getBoundingClientRect().top;
+ const y=threadHeadings.map(heading=>{
+  const box=heading.getBoundingClientRect();
+  const line=parseFloat(getComputedStyle(heading).lineHeight)||box.height;
+  return box.top-base+Math.min(line,box.height)/2;
+ });
+ if(y.some((n,i)=>i&&n<=y[i-1])){thread.hidden=true;return}
+ thread.style.setProperty('--thread-start',y[0]+'px');
+ thread.style.setProperty('--thread-end',y[3]+'px');
+ [...thread.children].forEach((node,i)=>node.style.top=y[i]+'px');
+ thread.hidden=false;
+}
+if(thread&&threadHeadings.every(Boolean)){
+ alignSectionThread();
+ if('ResizeObserver' in window){
+  const observer=new ResizeObserver(alignSectionThread);
+  observer.observe(thread.parentElement);
+  threadHeadings.forEach(heading=>observer.observe(heading.closest('section')));
+ }
+ window.addEventListener('resize',alignSectionThread,{passive:true});
+ document.fonts?.ready.then(alignSectionThread);
+}
 document.getElementById('play-film').addEventListener('click',function(){
  const player=document.createElement('iframe');
  player.title='Void Monument projection animation on YouTube';
