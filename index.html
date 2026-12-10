@@ -364,25 +364,36 @@ nav a{font-weight:500}
 .reading-strip{z-index:1}
 .exhibition-thread path{fill:none;stroke:#587987;stroke-opacity:.77;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 @media(max-width:600px){.exhibition-thread path{stroke-width:2.9}}
-/* Opening interactions: the title inks in, the text follows, sections appear as you reach them. */
+/* Motion tokens: one easing family for the whole page */
+:root{--ease-out:cubic-bezier(.23,1,.32,1);--ease-in-out:cubic-bezier(.77,0,.175,1);--ease-drawer:cubic-bezier(.32,.72,0,1)}
+/* The opening, as one gesture (seen once per visit):
+   title       lead      0ms    900ms  inks in from a soft blur
+   eyebrow     decor     0ms    500ms  fades in place, with the title
+   intro       support   140ms  600ms  fades, rises 8px
+   button+note support   240ms  500ms  fades, rises 6px; usable as soon as it shows
+   Everything else on the page stays still; the cord is drawn by the reader's own scrolling. */
 @media(prefers-reduced-motion:no-preference){
- .js-motion .hero.stage h1{animation:vm-ink 1.8s cubic-bezier(.2,.7,.2,1) both}
- .js-motion .hero.stage .eyebrow{animation:vm-rise .9s ease-out .2s both}
- .js-motion .hero.stage .intro{animation:vm-rise 1s ease-out .9s both}
- .js-motion .hero.stage .actions,.js-motion .hero.stage .experience-note{animation:vm-rise 1s ease-out 1.25s both}
- .js-motion .vm-reveal{opacity:0;transition:opacity 1s ease}
- .js-motion .vm-reveal.is-in{opacity:1}
- .installation .gallery .photo img{transition:transform .6s ease,filter .6s ease}
- .installation .gallery a:hover img,.installation .gallery a:focus-visible img{transform:scale(1.035)}
- .js-motion .hero.stage .button{transition:background-color .2s ease,transform .2s ease}
- .js-motion .hero.stage .button:hover{transform:translateY(-1px)}
+ .js-motion .hero.stage h1{animation:vm-ink .9s var(--ease-out) both}
+ .js-motion .hero.stage .eyebrow{animation:vm-fade .5s var(--ease-out) both}
+ .js-motion .hero.stage .intro{animation:vm-rise8 .6s var(--ease-out) .14s both}
+ .js-motion .hero.stage .actions,.js-motion .hero.stage .experience-note{animation:vm-rise6 .5s var(--ease-out) .24s both}
+ .js-motion .hero.stage .button{transition:background-color .16s var(--ease-out),transform .16s var(--ease-out)}
+ .js-motion .hero.stage .button:active{transform:scale(.97)}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
+ .installation .gallery .photo img{transition:transform .3s var(--ease-out)}
+ .installation .gallery a:hover img{transform:scale(1.03)}
 }
 @keyframes vm-ink{from{opacity:0;filter:blur(8px)}to{opacity:1;filter:blur(0)}}
-@keyframes vm-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes vm-fade{from{opacity:0}to{opacity:1}}
+@keyframes vm-rise8{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes vm-rise6{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 /* The thread, in the title's rose. Behind the sheet it reads soft through the frosted glass;
    where it comes forward it is crisp and loops once around the words that carry the argument. */
 .exhibition-thread.is-front{z-index:2}
 .exhibition-thread.is-under{z-index:-1}
+/* the cord is drawn in short pieces; translucent layers get flat ends so the joins do not double up into dots */
+.exhibition-thread :is(.t-shadow,.t-shadow2,.t-nap,.t-under,.t-under2) path{stroke-linecap:butt}
 .exhibition-thread mask path{stroke:#fff;stroke-opacity:1;stroke-width:24;fill:none}
 /* matte suede cord: a soft cast shadow, a fuzzy nap at the edge, a flat oxblood core and faint flecks of pile */
 .exhibition-thread .t-shadow path{stroke:#2a070d;stroke-opacity:.13;stroke-width:4.4}
@@ -425,6 +436,45 @@ nav a{font-weight:500}
   }
  }
 }
+/* nails flash once as the cord reaches them */
+.vm-nail{transform-box:fill-box;transform-origin:center}
+.vm-nail .vm-glint{opacity:0}
+.vm-nail.tap{animation:vm-tap .42s var(--ease-out)}
+.vm-nail.tap .vm-glint{animation:vm-glint .6s var(--ease-out)}
+@keyframes vm-tap{0%{transform:scale(1)}28%{transform:scale(1.14)}100%{transform:scale(1)}}
+@keyframes vm-glint{0%{opacity:0}25%{opacity:1}100%{opacity:0}}
+.vm-tip{transition:opacity .2s var(--ease-out)}
+/* a wrapped phrase takes the cord's colour once the loop closes */
+.reading-strip strong{transition:color .4s var(--ease-out)}
+.reading-strip strong.vm-caught{color:#7a1e2c}
+/* a soft light under the pointer, inside the glass, behind the text */
+.vm-glint-wrap{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .3s var(--ease-out)}
+.vm-glint-wrap.on{opacity:1}
+.vm-spot{position:absolute;left:0;top:0;width:520px;height:520px;border-radius:50%;will-change:transform;
+ background:radial-gradient(circle,rgba(255,255,255,.5),rgba(255,255,255,.16) 38%,rgba(255,255,255,0) 68%)}
+@media(prefers-reduced-motion:reduce){.vm-nail.tap,.vm-nail.tap .vm-glint{animation:none}}
+/* the film: the poster stays until the player has loaded, then fades away over it */
+.film-media>iframe{opacity:0;transition:opacity .3s var(--ease-out)}
+.film-media.is-ready>iframe{opacity:1}
+.film-media>img.vm-leaving{transition:opacity .3s var(--ease-out);opacity:0}
+.film-media>button{transition:opacity .16s var(--ease-out),transform .16s var(--ease-out)}
+.film-media.is-loading>button{opacity:0;transform:scale(.97);pointer-events:none}
+/* photographs open from where they sit on the page and close back into place */
+.vm-zoom{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:hidden}
+.vm-zoom::backdrop{background:rgb(18 22 26 / 0);transition:background .3s var(--ease-out)}
+.vm-zoom.is-open::backdrop{background:rgb(18 22 26 / .72)}
+.vm-zoom img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;width:auto;height:auto;cursor:zoom-out;
+ transition:transform .38s var(--ease-drawer),clip-path .38s var(--ease-drawer)}
+.vm-zoom.is-closing img{transition-duration:.26s;transition-timing-function:var(--ease-out)}
+.vm-zoom figcaption{position:absolute;left:0;right:0;bottom:1.4rem;text-align:center;color:#f3eef0;font-size:.92rem;opacity:0;transition:opacity .2s var(--ease-out)}
+.vm-zoom.is-open:not(.is-closing) figcaption{opacity:1;transition-delay:.18s}
+.vm-zoom-close{position:absolute;top:1rem;right:1rem;width:2.5rem;height:2.5rem;border-radius:50%;border:1px solid rgb(255 255 255 / .5);background:rgb(255 255 255 / .12);color:#fff;font:400 1.4rem/1 system-ui;cursor:pointer;opacity:0;transition:opacity .2s var(--ease-out)}
+.vm-zoom.is-open:not(.is-closing) .vm-zoom-close{opacity:1}
+.vm-zoom-close:focus-visible{outline:3px solid #fff;outline-offset:3px}
+/* entering the work: the glass frosts over, then the WebXR page opens */
+.vm-leave{position:fixed;inset:0;z-index:50;pointer-events:none;background:rgb(255 255 255 / 0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);transition:background .22s var(--ease-out),backdrop-filter .22s var(--ease-out),-webkit-backdrop-filter .22s var(--ease-out)}
+.vm-leave.on{background:rgb(255 255 255 / .82);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+@media(prefers-reduced-motion:reduce){.vm-zoom img,.vm-zoom::backdrop{transition:none}.vm-leave{transition:none}}
 /* grain: dithers banding in the frost so it reads as a material, not a gradient */
 .reading-strip::after{
  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
@@ -519,11 +569,11 @@ const threadSections=['spaces','about','exhibition','gallery'].map(id=>document.
 const knotSelectors=['.hero .intro strong','#about .prose p:nth-of-type(2) strong','#exhibition .prose strong'];
 let runs=[],samples=[],totalLen=0,drawn=0,target=0,revealed=!motionOK,animating=false;
 
-let rope=null;
+let rope=null,nailEls=[],knotMarks=[],tipEl=null,stripBounds=[0,0];
 /* a smooth curve through a list of points (Catmull-Rom as cubic Béziers) */
-function smoothPath(pts){
- const f=n=>n.toFixed(1);let d='M'+f(pts[0][0])+','+f(pts[0][1]);
- for(let i=0;i<pts.length-1;i++){const a=pts[i-1]||pts[i],b=pts[i],c=pts[i+1],e=pts[i+2]||c;
+function smoothPath(pts,from=0,to=pts.length-1){
+ const f=n=>n.toFixed(1);let d='M'+f(pts[from][0])+','+f(pts[from][1]);
+ for(let i=from;i<to;i++){const a=pts[i-1]||pts[i],b=pts[i],c=pts[i+1],e=pts[i+2]||c;
   d+=' C'+f(b[0]+(c[0]-a[0])/6)+','+f(b[1]+(c[1]-a[1])/6)+' '+f(c[0]-(e[0]-b[0])/6)+','+f(c[1]-(e[1]-b[1])/6)+' '+f(c[0])+','+f(c[1]);}
  return d;
 }
@@ -629,7 +679,7 @@ function buildThread(){
        on its left, and goes round the left edge behind the glass;
     5. behind, it hangs down and leaves through the bottom of the page.
     In front of the glass it only ever hangs between a phrase, a nail and an edge; it changes side only at an edge. */
- const spans=[],nails=[];
+ const spans=[],nails=[],knotEnds=[];
  const fixedRun=(layer,pts)=>spans.push({layer,fixed:true,p:pts});
  const hang=(layer,A,B,slack,pinB)=>{
   const d=Math.hypot(B[0]-A[0],B[1]-A[1]),L=d*slack,n=Math.max(6,Math.round(L/10)),rest=L/n;
@@ -677,7 +727,7 @@ function buildThread(){
   firstHang=false;
   const inB=edgeWrap(pl.enter,inY);
   hang('front',inB,start,1.04);
-  fixedRun('front',loop);
+  fixedRun('front',loop);knotEnds.push(end);
   const dir=pl.enter?1:-1;
   const nail=[Math.min(r-22,Math.max(l+22,end[0]+dir*30)),end[1]-30];
   nails.push(nail);
@@ -705,8 +755,11 @@ function buildThread(){
   return{pts,lay}};
  const first=chain(),cuts=[];let st=0;
  for(let i=1;i<=first.pts.length;i++){if(i===first.pts.length||first.lay[i]!==first.lay[st]){cuts.push({layer:first.lay[st],a:Math.max(0,st-1),b:i-1});st=i}}
- rope={spans,relax,chain,cuts,nails};
- cuts.forEach(c=>out.push({layer:c.layer,d:smoothPath(first.pts.slice(c.a,c.b+1)),cut:c}));
+ rope={spans,relax,chain,cuts,nails,knotEnds};
+ const pieces=[];
+ cuts.forEach(c=>{for(let a=c.a;a<c.b;a+=24){const b=Math.min(c.b,a+24);pieces.push({layer:c.layer,a,b})}});
+ rope.pieces=pieces;
+ pieces.forEach(c=>out.push({layer:c.layer,d:smoothPath(first.pts,c.a,c.b),cut:c}));
  return {w,h,l,r,top:g.top-paper.top,sh:g.height,runs:out};
 }
 
@@ -728,7 +781,10 @@ function drawExhibitionThread(){
  /* back: the whole cord, seen directly in the margins */
  const bDefs=svgEl('defs',{}),bMask=svgEl('mask',{id:'vm-back-reveal',...full}),bSh=svgEl('filter',{id:'vm-back-shadow',...fu});
  bSh.appendChild(svgEl('feGaussianBlur',{stdDeviation:1.4}));bDefs.append(bMask,bSh);
- const bRoot=svgEl('g',{});backThread.append(bDefs,bRoot);
+ const bClip=svgEl('clipPath',{id:'vm-margins'});
+ bClip.append(svgEl('rect',{x:-50,y:0,width:(built.l+50).toFixed(1),height:H}),svgEl('rect',{x:built.r.toFixed(1),y:0,width:(built.w-built.r+50).toFixed(1),height:H}));
+ bDefs.appendChild(bClip);
+ const bRoot=svgEl('g',{'clip-path':'url(#vm-margins)'});backThread.append(bDefs,bRoot);
  const addBack=cordLayers(bRoot,'vm-back-shadow',false);
  /* front: only inside the sheet */
  const fDefs=svgEl('defs',{}),fMask=svgEl('mask',{id:'vm-front-reveal',...full}),fSh=svgEl('filter',{id:'vm-front-shadow',...fu});
@@ -750,28 +806,43 @@ function drawExhibitionThread(){
  [['0','#fbfcfd'],['.35','#d9dee2'],['.7','#9aa3a9'],['1','#5f676d']].forEach(([o,c])=>nailDefs.appendChild(svgEl('stop',{offset:o,'stop-color':c})));
  fDefs.appendChild(nailDefs);
  const nailG=svgEl('g',{class:'vm-nails'});
+ nailEls=[];
  (rope&&rope.nails||[]).forEach(([x,y])=>{
-  nailG.append(svgEl('ellipse',{cx:(x+2.2).toFixed(1),cy:(y+3.4).toFixed(1),rx:7,ry:6,fill:'rgba(25,30,35,.22)'}),
+  const g=svgEl('g',{class:'vm-nail'});
+  g.append(svgEl('ellipse',{cx:(x+2.2).toFixed(1),cy:(y+3.4).toFixed(1),rx:7,ry:6,fill:'rgba(25,30,35,.22)'}),
    svgEl('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:6.2,fill:'url(#vm-steel)',stroke:'rgba(45,52,58,.55)','stroke-width':.7}),
    svgEl('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:3.6,fill:'none',stroke:'rgba(255,255,255,.55)','stroke-width':.6}),
-   svgEl('circle',{cx:(x-1.9).toFixed(1),cy:(y-2).toFixed(1),r:1.3,fill:'rgba(255,255,255,.9)'}));
+   svgEl('circle',{cx:(x-1.9).toFixed(1),cy:(y-2).toFixed(1),r:1.3,fill:'rgba(255,255,255,.9)'}),
+   svgEl('circle',{class:'vm-glint',cx:x.toFixed(1),cy:y.toFixed(1),r:11,fill:'url(#vm-glint)'}));
+  nailG.appendChild(g);nailEls.push({g,x,y,at:Infinity,done:false});
  });
- frontThread.appendChild(nailG);
+ const glintGrad=svgEl('radialGradient',{id:'vm-glint'});
+ [['0','rgba(255,255,255,.95)'],['.35','rgba(255,255,255,.45)'],['1','rgba(255,255,255,0)']].forEach(([o,c])=>glintGrad.appendChild(svgEl('stop',{offset:o,'stop-color':c})));
+ fDefs.appendChild(glintGrad);
+ /* the cord's end: a small steel aglet that leads the cord as it is drawn */
+ tipEl=svgEl('g',{class:'vm-tip'});
+ tipEl.append(svgEl('rect',{x:-9,y:-2.6,width:10,height:5.2,rx:1.6,fill:'url(#vm-steel)',stroke:'rgba(45,52,58,.5)','stroke-width':.5}),
+  svgEl('line',{x1:-6.4,y1:-2.4,x2:-6.4,y2:2.4,stroke:'rgba(40,46,52,.35)','stroke-width':.6}),
+  svgEl('line',{x1:-3.6,y1:-2.4,x2:-3.6,y2:2.4,stroke:'rgba(40,46,52,.35)','stroke-width':.6}));
+ frontThread.append(nailG,tipEl);
  runs=[];samples=[];totalLen=0;
  built.runs.forEach(run=>{
   const shapes=addBack(run.d);
   if(run.layer==='front')shapes.push(...addOver(run.d));else{shapes.push(under.appendChild(svgEl('path',{d:run.d})),under2.appendChild(svgEl('path',{d:run.d})))}
-  const m1=svgEl('path',{d:run.d}),m2=svgEl('path',{d:run.d}),m3=svgEl('path',{d:run.d});
-  bMask.appendChild(m1);fMask.appendChild(m2);uMask.appendChild(m3);
-  shapes.push(m1,m2,m3);
+  const m1=svgEl('path',{d:run.d});bMask.appendChild(m1);
   const len=m1.getTotalLength();
-  runs.push({els:[m1,m2,m3],shapes,cut:run.cut,start:totalLen,len});
-  for(let t=0;t<=len;t+=8){samples.push({g:totalLen+t,y:m1.getPointAtLength(t).y})}
+  runs.push({els:[m1],shapes,cut:run.cut,start:totalLen,len,layer:run.layer});
+  for(let t=0;t<=len;t+=8){const pt=m1.getPointAtLength(t);samples.push({g:totalLen+t,x:pt.x,y:pt.y})}
   totalLen+=len;
  });
- if(!motionOK)return;
+ /* where along the cord each nail is struck and each wrap is closed */
+ const nearestG=(x,y)=>{let best=Infinity,g=Infinity;for(const p of samples){const d=(p.x-x)**2+(p.y-y)**2;if(d<best){best=d;g=p.g}}return g};
+ nailEls.forEach(n=>{n.at=nearestG(n.x,n.y)});
+ knotMarks=(rope&&rope.knotEnds||[]).map((e,i)=>({el:document.querySelector(knotSelectors[i]),at:nearestG(e[0],e[1])}));
+ stripBounds=[built.l,built.r];
+ if(!motionOK){knotMarks.forEach(k=>k.el&&k.el.classList.add('vm-caught'));tipEl.style.display='none';return}
  target=penTarget();
- if(revealed)drawn=target;
+ drawn=target;
  paint();
 }
 /* the cord sways a little when the page is scrolled, then settles */
@@ -786,7 +857,7 @@ function swayKick(dy){
 function swayStep(){
  rope.relax(1,8,.86);
  const c=rope.chain();
- runs.forEach(r=>{if(!r.cut)return;const d=smoothPath(c.pts.slice(r.cut.a,r.cut.b+1));r.shapes.forEach(e=>e.setAttribute('d',d))});
+ runs.forEach(r=>{if(!r.cut)return;const d=smoothPath(c.pts,r.cut.a,r.cut.b);r.shapes.forEach(e=>e.setAttribute('d',d))});
  swayRaf=--swayFrames>0?requestAnimationFrame(swayStep):0;
 }
 /* the light in the glass follows the scroll */
@@ -804,7 +875,7 @@ function penTarget(){
  const max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);
  const frac=Math.min(1,Math.max(0,window.scrollY/max));
  /* the cord stays drawn as far as the reader has ever reached, even when the page is re-laid out or scrolled back up */
- reachedY=Math.max(reachedY,window.innerHeight*(.82+.18*frac)-paperTop+(frac>.995?400:0));
+ reachedY=Math.max(reachedY,window.innerHeight*frac-paperTop+(frac>.995?400:0));
  const penY=reachedY;
  for(const p of samples){if(p.y>penY)return p.g}
  return totalLen;
@@ -822,13 +893,26 @@ function paint(){
    else{e.style.visibility='visible';e.style.strokeDasharray=r.len+' '+(r.len*2+40);e.style.strokeDashoffset=String(r.len-d)}
   });
  });
+ /* the aglet sits at the drawing end, turned along the cord; behind the glass it shows faint */
+ if(tipEl){
+  const r=runs.find(r=>drawn>r.start&&drawn<r.start+r.len);
+  if(!r||drawn<4){tipEl.style.opacity='0'}
+  else{
+   const t=drawn-r.start,a=r.els[0].getPointAtLength(t),b=r.els[0].getPointAtLength(Math.max(0,t-3));
+   const ang=Math.atan2(a.y-b.y,a.x-b.x)*180/Math.PI,inside=a.x>stripBounds[0]&&a.x<stripBounds[1];
+   tipEl.setAttribute('transform','translate('+a.x.toFixed(1)+' '+a.y.toFixed(1)+') rotate('+ang.toFixed(1)+')');
+   tipEl.style.opacity=r.layer==='back'&&inside?'.35':'1';
+  }
+ }
+ nailEls.forEach(n=>{if(!n.done&&drawn>=n.at){n.done=true;n.g.classList.add('tap')}});
+ knotMarks.forEach(k=>{if(k.el&&drawn>=k.at)k.el.classList.add('vm-caught')});
 }
 function animate(){
  if(animating)return;animating=true;
  const step=()=>{
   const diff=target-drawn;
   if(Math.abs(diff)<.5){drawn=target;paint();animating=false;return}
-  drawn+=Math.sign(diff)*Math.max(1.5,Math.abs(diff)*(revealed?.12:.035));
+  drawn+=Math.sign(diff)*Math.max(2,Math.abs(diff)*.5);
   paint();requestAnimationFrame(step);
  };
  requestAnimationFrame(step);
@@ -843,22 +927,15 @@ if(backThread&&glassSheet&&threadSections.every(Boolean)){
  window.addEventListener('resize',drawExhibitionThread,{passive:true});
  document.fonts?.ready.then(drawExhibitionThread);
  if(motionOK){
-  /* the first loop is drawn once the opening text has settled */
-  setTimeout(()=>{target=penTarget();animate();setTimeout(()=>{revealed=true},2600)},1500);
-  window.addEventListener('scroll',()=>{if(!revealed&&drawn===0)return;target=Math.max(target,penTarget());animate()},{passive:true});
+  /* the cord is drawn only as the reader scrolls down, at the reader's pace */
+  revealed=true;
+  window.addEventListener('scroll',()=>{target=Math.max(target,penTarget());animate()},{passive:true});
   let lightTick=false,swayY=window.scrollY;updateGlassLight();
   /* no sway while scrolling: the cord hangs still, which keeps scrolling smooth */
   window.addEventListener('scroll',()=>{if(lightTick)return;lightTick=true;requestAnimationFrame(()=>{updateGlassLight();lightTick=false})},{passive:true});
  }
 }
-if(motionOK){
- const revealTargets=threadSections.filter(Boolean);
- revealTargets.forEach(el=>el.classList.add('vm-reveal'));
- if('IntersectionObserver' in window){
-  const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('is-in');io.unobserve(e.target)}}),{threshold:.12});
-  revealTargets.forEach(el=>io.observe(el));
- }else revealTargets.forEach(el=>el.classList.add('is-in'));
-}
+
 (function setupLens(){
  const mq=q=>window.matchMedia&&window.matchMedia(q).matches;
  if(mq('(prefers-reduced-transparency: reduce)')||mq('(prefers-contrast: more)')||!glassSheet)return;
@@ -875,7 +952,7 @@ if(motionOK){
    const a=i(x0,y0),b2=i(x0+1,y0),c=i(x0,y0+1),d=i(x0+1,y0+1);
    return a+(b2-a)*fx+(c-a)*fy+(a-b2-c+d)*fx*fy};
  }
- const k=.5;let st=null,raf=0;
+ const k=.36;let st=null,raf=0;
  /* the still artwork at viewport size (as the page background draws it), and the glass's ripple field */
  function build(){
   const vw=innerWidth,vh=innerHeight,g=glassSheet.getBoundingClientRect(),mobile=mq('(max-width:600px)');
@@ -891,11 +968,11 @@ if(motionOK){
   sx.fillStyle=gr;sx.fillRect(0,0,SW,SH);
   let src;try{src=new Uint32Array(sx.getImageData(0,0,SW,SH).data.buffer)}catch(e){return false}
   const nx1=noiseField(11,90*k),ny1=noiseField(23,110*k),nx2=noiseField(37,34*k),ny2=noiseField(41,40*k);
-  const S=23,edgeW=64*k,dx=new Int8Array(W*FH),dy=new Int8Array(W*FH);
+  const S=46*k,edgeW=64*k,dx=new Int8Array(W*FH),dy=new Int8Array(W*FH);
   for(let y=0;y<FH;y++)for(let x=0;x<W;x++){
    const e=Math.max(0,1-Math.min(x,W-1-x)/edgeW),boost=1+1.6*e*e,i=y*W+x;
    let ddx=(nx1(x,y)-.5+.45*(nx2(x,y)-.5))*S*boost,ddy=(ny1(x,y)-.5+.45*(ny2(x,y)-.5))*S*boost;
-   if(e>0)ddx+=(x<W/2?1:-1)*e*e*5;
+   if(e>0)ddx+=(x<W/2?1:-1)*e*e*10*k;
    dx[i]=Math.max(-127,Math.min(127,Math.round(ddx)));dy[i]=Math.max(-127,Math.min(127,Math.round(ddy)));
   }
   lens.width=W;lens.height=H;
@@ -919,7 +996,7 @@ if(motionOK){
   }
   lctx.putImageData(st.out,0,0);
  }
- const queue=()=>{if(!raf)raf=requestAnimationFrame(render)};
+ let lastSY=-1;const queue=()=>{const y=window.scrollY;if(Math.abs(y-lastSY)<1.5)return;lastSY=y;if(!raf)raf=requestAnimationFrame(render)};
  let rt=0;const rebuild=()=>{clearTimeout(rt);rt=setTimeout(()=>{if(build()){document.documentElement.classList.add('has-lens');render()}},200)};
  img.decode().then(()=>{
   if(!build())return;
@@ -930,16 +1007,97 @@ if(motionOK){
   if('ResizeObserver' in window)new ResizeObserver(rebuild).observe(glassSheet);
  }).catch(()=>{});
 })();
+(function glassPointer(){
+ const mq=q=>window.matchMedia&&window.matchMedia(q).matches;
+ if(!glassSheet||!mq('(hover: hover) and (pointer: fine)')||mq('(prefers-reduced-transparency: reduce)'))return;
+ const wrap=document.createElement('div');wrap.className='vm-glint-wrap';wrap.setAttribute('aria-hidden','true');
+ const spot=document.createElement('div');spot.className='vm-spot';wrap.appendChild(spot);glassSheet.prepend(wrap);
+ let x=0,y=0,raf=0;
+ const place=()=>{raf=0;spot.style.transform='translate3d('+(x-260)+'px,'+(y-260)+'px,0)'};
+ glassSheet.addEventListener('pointermove',e=>{const r=glassSheet.getBoundingClientRect();x=e.clientX-r.left;y=e.clientY-r.top;wrap.classList.add('on');if(!raf)raf=requestAnimationFrame(place)});
+ glassSheet.addEventListener('pointerleave',()=>wrap.classList.remove('on'));
+})();
 document.getElementById('play-film').addEventListener('click',function(){
+ const box=document.getElementById('film-player'),poster=box.querySelector('img'),btn=this;
+ if(box.classList.contains('is-loading'))return;
  const player=document.createElement('iframe');
  player.title='Void Monument projection animation on YouTube';
  player.src='https://www.youtube-nocookie.com/embed/VevgXMy0leQ?autoplay=1';
  player.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';
  player.referrerPolicy='strict-origin-when-cross-origin';
  player.allowFullscreen=true;
- document.getElementById('film-player').replaceChildren(player);
- player.focus();
+ box.classList.add('is-loading');
+ /* the player loads underneath the poster; the poster leaves only when there is something to show */
+ box.insertBefore(player,poster);
+ const reveal=()=>{box.classList.add('is-ready');if(poster){poster.classList.add('vm-leaving');setTimeout(()=>poster.remove(),320)}setTimeout(()=>btn.remove(),200);player.focus()};
+ player.addEventListener('load',reveal,{once:true});
+ setTimeout(()=>{if(!box.classList.contains('is-ready'))reveal()},4000);
 });
+/* photographs and the spatial map open in place: from the thumbnail to the full picture, and back */
+(function zoom(){
+ const links=[...document.querySelectorAll('.gallery a.photo, a.map-frame, .map-figure a.plain')];
+ if(!links.length||!('HTMLDialogElement' in window))return;
+ const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const dlg=document.createElement('dialog');dlg.className='vm-zoom';dlg.setAttribute('aria-label','Picture');
+ const close=document.createElement('button');close.type='button';close.className='vm-zoom-close';close.setAttribute('aria-label','Close');close.textContent='×';
+ const img=document.createElement('img');img.alt='';
+ const cap=document.createElement('figcaption');
+ dlg.append(img,cap,close);document.body.appendChild(dlg);
+ let from=null,fit=null,busy=false;
+ const thumbFor=a=>a.classList.contains('plain')?document.querySelector('a.map-frame'):a;
+ function geometry(thumb){
+  const t=thumb.getBoundingClientRect(),iw=img.naturalWidth||1,ih=img.naturalHeight||1;
+  const s=Math.min(innerWidth*.92/iw,innerHeight*.84/ih,1.6),w=iw*s,h=ih*s;
+  fit={x:(innerWidth-w)/2,y:(innerHeight-h)/2,w,h};
+  /* start: the full picture scaled to cover the thumbnail, cropped to the thumbnail's frame */
+  const c=Math.max(t.width/w,t.height/h),vw=t.width/c,vh=t.height/c;
+  from={x:t.left+t.width/2-w*c/2,y:t.top+t.height/2-h*c/2,c,ix:(w-vw)/2,iy:(h-vh)/2};
+  img.style.width=w+'px';img.style.height=h+'px';
+ }
+ const setStart=()=>{img.style.transform='translate('+from.x+'px,'+from.y+'px) scale('+from.c+')';img.style.clipPath='inset('+from.iy+'px '+from.ix+'px)'};
+ const setEnd=()=>{img.style.transform='translate('+fit.x+'px,'+fit.y+'px) scale(1)';img.style.clipPath='inset(0px 0px)'};
+ let opener=null;
+ async function open(a){
+  if(busy)return;busy=true;opener=a;
+  const thumb=thumbFor(a),src=a.getAttribute('href'),tImg=thumb.querySelector('img');
+  img.src=src;img.alt=tImg?tImg.alt:'';
+  const fig=thumb.closest('figure'),fc=fig&&fig.querySelector('figcaption strong, .map-heading');
+  cap.textContent=fc?fc.textContent:'';
+  dlg.setAttribute('aria-label',img.alt||cap.textContent||'Picture');
+  try{await img.decode()}catch(e){}
+  geometry(thumb);dlg.classList.remove('is-closing');
+  img.style.transition='none';setStart();
+  dlg.showModal();thumb.style.visibility='hidden';
+  img.getBoundingClientRect();img.style.transition='';
+  requestAnimationFrame(()=>{dlg.classList.add('is-open');setEnd();busy=false;close.focus({preventScroll:true})});
+ }
+ function shut(){
+  if(!dlg.open||dlg.classList.contains('is-closing'))return;
+  const thumb=thumbFor(opener);
+  geometry(thumb);setEnd();img.getBoundingClientRect();
+  dlg.classList.add('is-closing');dlg.classList.remove('is-open');setStart();
+  const done=()=>{dlg.close();dlg.classList.remove('is-closing');thumb.style.visibility='';opener&&opener.focus({preventScroll:true})};
+  if(reduce)return done();
+  setTimeout(done,270);
+ }
+ links.forEach(a=>a.addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();open(a)}));
+ dlg.addEventListener('click',shut);
+ dlg.addEventListener('cancel',e=>{e.preventDefault();shut()});
+ window.addEventListener('resize',()=>{if(dlg.open&&!dlg.classList.contains('is-closing')){geometry(thumbFor(opener));img.style.transition='none';setEnd();img.getBoundingClientRect();img.style.transition=''}});
+})();
+/* entering the work: a short frost over the page (about a fifth of a second), then the WebXR page */
+(function enter(){
+ const a=document.querySelector('.hero .actions a.button');
+ if(!a)return;
+ const veil=document.createElement('div');veil.className='vm-leave';veil.setAttribute('aria-hidden','true');document.body.appendChild(veil);
+ a.addEventListener('click',e=>{
+  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0||!motionOK)return;
+  e.preventDefault();veil.classList.add('on');
+  setTimeout(()=>{location.href=a.href},200);
+ });
+ /* coming back with the browser's back button: lift the frost */
+ window.addEventListener('pageshow',()=>veil.classList.remove('on'));
+})();
 </script>
 </body>
 </html>
