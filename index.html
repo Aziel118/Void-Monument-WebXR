@@ -265,10 +265,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 /* A continuous white reading strip above one full-page artwork layer. */
 body{position:relative;isolation:isolate}
 body::before{
- content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
  background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.22) 62%,rgba(255,255,255,.19)),
  url("./gallery-overview-artwork.webp") center 50% / cover no-repeat;
 }
+/* the artwork stays still behind the page; only the glass and what is on it scroll over it */
 .reading-strip{position:relative;width:min(53rem,calc(100% - clamp(3rem,26vw,25rem)));margin-inline:auto;min-height:100vh;background:#fff}
 .reading-strip .wrap{width:calc(100% - clamp(2rem,6.4vw,6rem))}
 @media(max-width:960px){
@@ -283,7 +284,7 @@ body::before{
 @media(prefers-contrast:more){body::before{opacity:.4}}
 .hero.stage{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;gap:0;min-height:clamp(25rem,52svh,32rem);padding:3.75rem 1.25rem 3.5rem;background:#fff;border-bottom:1px solid var(--rule)}
 .hero.stage .hero-copy{width:min(100%,35rem);text-align:center}
-.hero.stage h1{position:relative;left:50%;transform:translateX(-50%);width:min(calc(100vw - .5rem),80rem);max-width:none;font:400 min(15.5rem,21.25vw)/.9 "Allison Title","Brush Script MT",cursive;letter-spacing:normal;text-align:center;white-space:nowrap;margin:0 0 clamp(.45rem,1.05vw,.8rem);color:#ac5274;-webkit-text-stroke:clamp(1.2px,.021em,5.2px) currentColor;text-shadow:.015em .102em .038em rgb(102 59 82 / .25),0 0 .55rem rgb(255 255 255 / .65),0 0 1.1rem rgb(255 255 255 / .46)}
+.hero.stage h1{position:relative;left:50%;transform:translateX(-50%);width:min(calc(100vw - .5rem),80rem);max-width:none;font:400 min(15.5rem,21.25vw)/.9 "Allison Title","Brush Script MT",cursive;letter-spacing:normal;text-align:center;white-space:nowrap;margin:0 0 clamp(.45rem,1.05vw,.8rem);color:#7a1e2c;-webkit-text-stroke:clamp(1.2px,.021em,5.2px) currentColor;text-shadow:.015em .102em .038em rgb(58 12 20 / .24),0 0 .55rem rgb(255 255 255 / .65),0 0 1.1rem rgb(255 255 255 / .46)}
 @media(max-width:960px){.hero.stage h1{font-size:min(15rem,21.15vw);line-height:.98;transform:translateX(-50%) scaleY(1.09)}}
 .hero.stage .intro{margin:0 auto 0;max-width:min(100%,43ch);letter-spacing:.034em}
 .hero.stage .hero-question{color:#5c2f3d}
@@ -363,6 +364,78 @@ nav a{font-weight:500}
 .reading-strip{z-index:1}
 .exhibition-thread path{fill:none;stroke:#587987;stroke-opacity:.77;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 @media(max-width:600px){.exhibition-thread path{stroke-width:2.9}}
+/* Opening interactions: the title inks in, the text follows, sections appear as you reach them. */
+@media(prefers-reduced-motion:no-preference){
+ .js-motion .hero.stage h1{animation:vm-ink 1.8s cubic-bezier(.2,.7,.2,1) both}
+ .js-motion .hero.stage .eyebrow{animation:vm-rise .9s ease-out .2s both}
+ .js-motion .hero.stage .intro{animation:vm-rise 1s ease-out .9s both}
+ .js-motion .hero.stage .actions,.js-motion .hero.stage .experience-note{animation:vm-rise 1s ease-out 1.25s both}
+ .js-motion .vm-reveal{opacity:0;transition:opacity 1s ease}
+ .js-motion .vm-reveal.is-in{opacity:1}
+ .installation .gallery .photo img{transition:transform .6s ease,filter .6s ease}
+ .installation .gallery a:hover img,.installation .gallery a:focus-visible img{transform:scale(1.035)}
+ .js-motion .hero.stage .button{transition:background-color .2s ease,transform .2s ease}
+ .js-motion .hero.stage .button:hover{transform:translateY(-1px)}
+}
+@keyframes vm-ink{from{opacity:0;filter:blur(8px)}to{opacity:1;filter:blur(0)}}
+@keyframes vm-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* The thread, in the title's rose. Behind the sheet it reads soft through the frosted glass;
+   where it comes forward it is crisp and loops once around the words that carry the argument. */
+.exhibition-thread.is-front{z-index:2}
+.exhibition-thread.is-under{z-index:-1}
+.exhibition-thread mask path{stroke:#fff;stroke-opacity:1;stroke-width:24;fill:none}
+/* matte suede cord: a soft cast shadow, a fuzzy nap at the edge, a flat oxblood core and faint flecks of pile */
+.exhibition-thread .t-shadow path{stroke:#2a070d;stroke-opacity:.13;stroke-width:4.4}
+.exhibition-thread .t-shadow2 path{stroke:#2a070d;stroke-opacity:.06;stroke-width:8}
+.exhibition-thread .t-nap path{stroke:#7a1e2c;stroke-opacity:.32;stroke-width:5.2}
+.exhibition-thread .t-base path{stroke:#7a1e2c;stroke-opacity:1;stroke-width:3.6}
+.exhibition-thread .t-fleck path{stroke:#9a4652;stroke-opacity:.38;stroke-width:2.2;stroke-linecap:butt;stroke-dasharray:.6 1.3 .3 .9 .9 1.6 .4 1.1}
+.exhibition-thread .t-pile path{stroke:#4a0e17;stroke-opacity:.3;stroke-width:1.6;stroke-linecap:butt;stroke-dasharray:.4 1.8 .7 1.2 .3 2.1;stroke-dashoffset:.8}
+.exhibition-thread .t-under path{stroke:#7a1e2c;stroke-opacity:.34;stroke-width:3.4}
+.exhibition-thread .t-under2 path{stroke:#7a1e2c;stroke-opacity:.12;stroke-width:9}
+@media(max-width:600px){
+ .exhibition-thread .t-base path{stroke-width:2.8}.exhibition-thread .t-nap path{stroke-width:4.2}.exhibition-thread .t-shadow path{stroke-width:4}
+ .exhibition-thread .t-fleck path{stroke-width:1.7}.exhibition-thread .t-under path{stroke-width:3.4}
+}
+/* Light in the glass: a soft band that stays with the window while the sheet slides under it,
+   and a faint prismatic edge that brightens as you scroll. Behind the text, never over it. */
+.reading-strip::before{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background:
+  linear-gradient(90deg,rgb(255 255 255 / calc(.55 + var(--refract,0) * .3)) 0,rgb(255 255 255 / 0) 9px,rgb(255 255 255 / 0) calc(100% - 9px),rgb(255 255 255 / calc(.45 + var(--refract,0) * .3)) 100%),
+  linear-gradient(90deg,rgb(122 30 44 / calc(.03 + var(--refract,0) * .05)) 0,rgb(122 30 44 / 0) 3.5rem,rgb(36 87 90 / 0) calc(100% - 3.5rem),rgb(36 87 90 / calc(.03 + var(--refract,0) * .06)) 100%),
+  linear-gradient(112deg,rgb(255 255 255 / 0) calc(var(--sheen,30%) - 22%),rgb(255 255 255 / .16) calc(var(--sheen,30%) - 6%),rgb(255 255 255 / .42) var(--sheen,30%),rgb(255 255 255 / .12) calc(var(--sheen,30%) + 7%),rgb(255 255 255 / 0) calc(var(--sheen,30%) + 20%)),
+  radial-gradient(60rem 26rem at var(--glow-x,70%) 18%,rgb(255 250 246 / .22),rgb(255 255 255 / 0) 70%);
+ background-attachment:scroll,scroll,fixed,fixed;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ /* frost that keeps the artwork's colour alive, a fill dense enough for reading in the middle and clearer towards the edges */
+ .reading-strip{
+  background:linear-gradient(90deg,rgb(255 255 255 / .16),rgb(255 255 255 / .42) 9%,rgb(255 255 255 / .54) 22%,rgb(255 255 255 / .56) 50%,rgb(255 255 255 / .54) 78%,rgb(255 255 255 / .42) 91%,rgb(255 255 255 / .16));
+  -webkit-backdrop-filter:blur(13px) saturate(150%) contrast(.8) brightness(1.06);
+  backdrop-filter:blur(13px) saturate(150%) contrast(.8) brightness(1.06);
+  box-shadow:inset 1px 0 rgb(255 255 255 / .95),inset 2px 0 rgb(255 255 255 / .35),inset -1px 0 rgb(255 255 255 / .8),inset -2px 0 rgb(40 60 70 / .1),
+   0 0 0 .5px rgb(30 45 55 / .12),0 0 28px rgb(30 45 55 / .16),0 0 70px rgb(30 45 55 / .1);
+ }
+ @media(max-width:600px){
+  .reading-strip{
+   background:linear-gradient(90deg,rgb(255 255 255 / .3),rgb(255 255 255 / .58) 12%,rgb(255 255 255 / .6) 50%,rgb(255 255 255 / .58) 88%,rgb(255 255 255 / .3));
+   -webkit-backdrop-filter:blur(11px) saturate(150%) contrast(.8) brightness(1.06);
+   backdrop-filter:blur(11px) saturate(150%) contrast(.8) brightness(1.06);
+  }
+ }
+}
+/* grain: dithers banding in the frost so it reads as a material, not a gradient */
+.reading-strip::after{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* the lens: the still artwork as seen through the moving glass. The glass carries a fixed field of ripples
+   (stronger at its edges, like thick glass); as it slides over the artwork, the refraction changes with every scroll */
+.vm-lens{display:none;position:fixed;top:0;z-index:-1;pointer-events:none}
+.has-lens .vm-lens{display:block}
+@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){.reading-strip::after,.vm-lens{display:none!important}}
+@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){.reading-strip::before{display:none}}
 </style>
 </head>
 <body>
@@ -421,47 +494,346 @@ nav a{font-weight:500}
 <footer class="wrap">Yicen (Aziel) Liu · <a href="https://orcid.org/0009-0007-0886-2149">ORCID</a></footer>
 </div>
 <script>
-const threadDrawing=document.querySelector('.exhibition-thread');
+const motionOK=!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+if(motionOK)document.documentElement.classList.add('js-motion');
+const SVGNS='http://www.w3.org/2000/svg';
+const backThread=document.querySelector('.exhibition-thread');
 const glassSheet=document.querySelector('.reading-strip');
+let frontThread=null,underThread=null;
+if(backThread){
+ frontThread=document.createElementNS(SVGNS,'svg');
+ frontThread.setAttribute('class','exhibition-thread is-front');
+ frontThread.setAttribute('aria-hidden','true');
+ frontThread.setAttribute('focusable','false');
+ frontThread.setAttribute('preserveAspectRatio','none');
+ document.body.appendChild(frontThread);
+ underThread=document.createElementNS(SVGNS,'svg');
+ underThread.setAttribute('class','exhibition-thread is-under');
+ underThread.setAttribute('aria-hidden','true');
+ underThread.setAttribute('focusable','false');
+ underThread.setAttribute('preserveAspectRatio','none');
+ glassSheet&&glassSheet.prepend(underThread);
+}
 const threadSections=['spaces','about','exhibition','gallery'].map(id=>document.getElementById(id));
-function drawExhibitionThread(){
+/* The words the thread winds around, in reading order. */
+const knotSelectors=['.hero .intro strong','#about .prose p:nth-of-type(2) strong','#exhibition .prose strong'];
+let runs=[],samples=[],totalLen=0,drawn=0,target=0,revealed=!motionOK,animating=false;
+
+let rope=null;
+/* a smooth curve through a list of points (Catmull-Rom as cubic Béziers) */
+function smoothPath(pts){
+ const f=n=>n.toFixed(1);let d='M'+f(pts[0][0])+','+f(pts[0][1]);
+ for(let i=0;i<pts.length-1;i++){const a=pts[i-1]||pts[i],b=pts[i],c=pts[i+1],e=pts[i+2]||c;
+  d+=' C'+f(b[0]+(c[0]-a[0])/6)+','+f(b[1]+(c[1]-a[1])/6)+' '+f(c[0]-(e[0]-b[0])/6)+','+f(c[1]-(e[1]-b[1])/6)+' '+f(c[0])+','+f(c[1]);}
+ return d;
+}
+function buildThread(){
  const paper=document.body.getBoundingClientRect();
  const g=glassSheet.getBoundingClientRect();
- const [map,about,film,gallery]=threadSections.map(section=>section.getBoundingClientRect());
  const w=paper.width,h=paper.height;
- const l=g.left-paper.left,r=g.right-paper.left, span=r-l;
- const space=Math.min(l,w-r);
- const s=Math.max(4,Math.min(78,space*.72));
- const first=map.top-paper.top+Math.min(52,map.height*.12);
- const a=(map.bottom+about.top)/2-paper.top;
- const b=(about.bottom+film.top)/2-paper.top;
- const c=(film.bottom+gallery.top)/2-paper.top;
- const last=gallery.top-paper.top+gallery.height*.58;
- const ha=a-first,hb=b-a,hc=c-b,hd=last-c;
- if(!w||!h||Math.min(ha,hb,hc,hd)<=0)return;
+ if(!w||!h)return null;
+ const l=g.left-paper.left,r=g.right-paper.left;
+ const s=Math.max(6,Math.min(78,Math.min(l,w-r)*.72));
  const f=n=>Number(n.toFixed(1));
- const p=(x,y)=>f(x)+','+f(y);
- const d=[
-  'M',p(l-s*.43,first),
-  'C',p(l-s*.97,first+ha*.07),p(l-s*.84,first+ha*.17),p(l-s*.40,first+ha*.24),
-  'S',p(l+s*.37,first+ha*.38),p(l-s*.35,first+ha*.51),
-  'C',p(l-s*.90,first+ha*.62),p(l-s*.69,a-34),p(l+s*.17,a-12),
-  'C',p(l+span*.23,a+13),p(l+span*.67,a-37),p(r-s*.06,a+4),
-  'C',p(r+s*.78,a+29),p(r+s*.88,a+hb*.17),p(r+s*.62,a+hb*.28),
-  'S',p(r-s*.25,a+hb*.50),p(r+s*.36,a+hb*.63),
-  'C',p(r+s*.97,a+hb*.78),p(r+s*.91,b-37),p(r-s*.10,b-12),
-  'C',p(l+span*.71,b+13),p(l+span*.29,b-32),p(l+s*.06,b+3),
-  'C',p(l-s*.71,b+29),p(l-s*.79,b+hc*.22),p(l-s*.44,b+hc*.38),
-  'S',p(l+s*.34,b+hc*.63),p(l-s*.16,b+hc*.76),
-  'C',p(l-s*.56,b+hc*.89),p(l-s*.45,c-17),p(l+s*.32,c-10),
-  'C',p(l+span*.28,c+17),p(l+span*.69,c-26),p(r+s*.12,c+10),
-  'C',p(r+s*.79,c+31),p(r+s*.80,c+hd*.27),p(r+s*.44,c+hd*.45),
-  'S',p(r+s*.11,c+hd*.82),p(r-s*.20,last)
- ].join(' ');
- threadDrawing.setAttribute('viewBox','0 0 '+f(w)+' '+f(h));
- threadDrawing.querySelector('path').setAttribute('d',d);
+ const out=[];let cur=null,pen=null,lastC2=null;
+ const move=(layer,p)=>{cur={layer,d:'M'+f(p[0])+','+f(p[1])};out.push(cur);pen=p;lastC2=null};
+ const C=(layer,c1,c2,p)=>{
+  if(c1==='smooth')c1=lastC2?[2*pen[0]-lastC2[0],2*pen[1]-lastC2[1]]:pen;
+  lastC2=c2;
+  if(cur.layer!==layer){cur={layer,d:'M'+f(pen[0])+','+f(pen[1])};out.push(cur)}
+  cur.d+=' C'+[c1,c2,p].map(q=>f(q[0])+','+f(q[1])).join(' ');pen=p;
+ };
+ /* a fixed seed per stretch, so the thread keeps its shape when the window is resized */
+ const rng=seed=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+ const norm=v=>{const m=Math.hypot(v[0],v[1])||1;return[v[0]/m,v[1]/m]};
+ /* a small cursive curl: the thread turns once around itself and carries on */
+ function curl(layer,dir,rad,turn){
+  const d=norm(dir);
+  const th0=turn>0?Math.atan2(-d[0],d[1]):Math.atan2(d[0],-d[1]);
+  const c0=[pen[0]-rad*Math.cos(th0),pen[1]-rad*Math.sin(th0)];
+  const steps=5,total=Math.PI*2+.75,dt=total/steps,hl=4/3*Math.tan(dt/4)*rad;
+  const at=i=>{const th=th0+turn*dt*i,c=[c0[0]+d[0]*rad*1.1*i/steps,c0[1]+d[1]*rad*1.1*i/steps];
+   const rr=rad*(1+.12*Math.sin(i*1.7));
+   return{p:[c[0]+rr*Math.cos(th),c[1]+rr*Math.sin(th)],t:[-turn*Math.sin(th),turn*Math.cos(th)]}};
+  let prev=at(0);
+  for(let i=1;i<=steps;i++){const nx=at(i);
+   C(layer,[prev.p[0]+prev.t[0]*hl,prev.p[1]+prev.t[1]*hl],[nx.p[0]-nx.t[0]*hl,nx.p[1]-nx.t[1]*hl],nx.p);prev=nx}
+ }
+ /* a run through waypoints as one smooth spline, curling where asked */
+ function weave(pts,ghost){
+  const P=[pen.slice(),...pts.map(q=>q.p)];
+  for(let i=0;i<pts.length;i++){
+   const a=P[i],b=P[i+1],before=P[i-1]||a,after=P[i+2]||ghost||b;
+   const c1=i===0||pts[i-1].curl?'smooth':[a[0]+(b[0]-before[0])/6,a[1]+(b[1]-before[1])/6];
+   C(pts[i].layer,c1,[b[0]-(after[0]-a[0])/6,b[1]-(after[1]-a[1])/6],b);
+   if(pts[i].curl){curl(pts[i].layer,[after[0]-a[0],after[1]-a[1]],pts[i].curl.r,pts[i].curl.turn);P[i+1]=pen.slice()}
+  }
+ }
+ const gut=left=>left?l-s*.55:r+s*.55;
+ /* waypoints that swing between the margins and the sheet, over and under the glass */
+ function wander(seed,from,to,startLeft,endLeft){
+  const rand=rng(seed),dy=to[1]-from[1];
+  const n=Math.max(3,Math.round(dy/230));
+  const pts=[];let left=startLeft;
+  for(let i=1;i<n;i++){
+   const y=from[1]+dy*i/n+(rand()-.5)*60;
+   let x,layer;
+   if(i%2){left=!left;x=gut(left)+(rand()-.5)*s*.6;layer=rand()<.4?'front':'back'}
+   else{x=l+(r-l)*(.15+rand()*.7);layer=rand()<.35?'front':'back'}
+   const nearEnd=to[1]-y<130||y-from[1]<90;
+   const rad=Math.min(13+rand()*22,i%2?s*.5+12:34);
+   pts.push({p:[x,y],layer,curl:!nearEnd&&rand()<.55?{r:rad,turn:rand()<.5?1:-1}:null});
+  }
+  return pts;
+ }
+ /* bend every stretch into an S, so no part of the thread runs straight */
+ function bend(seed,start,pts){
+  const rand=rng(seed),outPts=[];let prev=start,sign=rand()<.5?1:-1;
+  pts.forEach(q=>{
+   const dx=q.p[0]-prev[0],dy=q.p[1]-prev[1],len=Math.hypot(dx,dy);
+   if(len>120){
+    const nrm=[-dy/len,dx/len],amp=Math.min(110,len*(.14+rand()*.12))*sign;
+    const t1=.3+rand()*.08,t2=.68+rand()*.08;
+    outPts.push({p:[prev[0]+dx*t1+nrm[0]*amp,prev[1]+dy*t1+nrm[1]*amp],layer:q.layer,curl:null});
+    if(len>320)outPts.push({p:[prev[0]+dx*t2-nrm[0]*amp*.8,prev[1]+dy*t2-nrm[1]*amp*.8],layer:rand()<.5?q.layer:(q.layer==='front'?'back':'front'),curl:null});
+    sign=-sign;
+   }
+   outPts.push(q);prev=q.p;
+  });
+  return outPts;
+ }
+ const rel=el=>{const b=el.getBoundingClientRect();return{x1:b.left-paper.left,y1:b.top-paper.top,x2:b.right-paper.left,y2:b.bottom-paper.top}};
+ const knots=knotSelectors.map(q=>document.querySelector(q)).filter(el=>el&&el.getClientRects().length).map(rel);
+ const k=.5523;
+ function lasso(b,fromLeft){
+  const cx=(b.x1+b.x2)/2,cy=(b.y1+b.y2)/2;
+  const rx=(b.x2-b.x1)/2+16,ry=(b.y2-b.y1)/2+12;
+  const X=v=>fromLeft?v:2*cx-v,P=(x,y)=>[X(x),y];
+  const sideIn=P(cx-rx-34,cy+ry*.5);
+  return {sideIn,draw(){
+   C('front','smooth',P(cx-rx*.55,cy+ry),P(cx,cy+ry));
+   C('front',P(cx+rx*k,cy+ry),P(cx+rx,cy+ry*k),P(cx+rx,cy));
+   C('front',P(cx+rx,cy-ry*k),P(cx+rx*k,cy-ry-2),P(cx-2,cy-ry-2));
+   C('front',P(cx-rx*k,cy-ry-2),P(cx-rx-5,cy-ry*k),P(cx-rx-5,cy-1));
+   C('front',P(cx-rx-5,cy+ry*.72),P(cx-rx*.72,cy+ry+9),P(cx-rx*.2,cy+ry+9));
+   C('front','smooth',P(cx+rx+12,cy+ry+15),P(cx+rx+38,cy+ry+15));
+  }};
+ }
+ /* A real cord, simulated. Reading down the page:
+    1. it comes in behind the glass at the top left and goes round the left edge to the front;
+    2. it wraps once round the first phrase and is hung on a stainless nail just past it, then drops to the right
+       edge and goes round it, behind the glass;
+    3. behind the glass (soft through the frost) it hangs across to the left edge, comes round to the front, wraps the
+       second phrase, is hung on a nail, and drops back to the left edge, behind again;
+    4. behind, it hangs across to the right edge, comes round, wraps the third phrase from the right, is hung on a nail
+       on its left, and goes round the left edge behind the glass;
+    5. behind, it hangs down and leaves through the bottom of the page.
+    In front of the glass it only ever hangs between a phrase, a nail and an edge; it changes side only at an edge. */
+ const spans=[],nails=[];
+ const fixedRun=(layer,pts)=>spans.push({layer,fixed:true,p:pts});
+ const hang=(layer,A,B,slack,pinB)=>{
+  const d=Math.hypot(B[0]-A[0],B[1]-A[1]),L=d*slack,n=Math.max(6,Math.round(L/10)),rest=L/n;
+  const sag=Math.sqrt(Math.max(0,3*d*(L-d)/8));
+  const p=[],q=[];
+  for(let i=0;i<=n;i++){const t=i/n,x=A[0]+(B[0]-A[0])*t,y=A[1]+(B[1]-A[1])*t+sag*4*t*(1-t);p.push([x,y]);q.push([x,y])}
+  spans.push({layer,fixed:false,p,q,rest,pinB:!!pinB});
+ };
+ /* once round the phrase, crossing its own strand, and out on the far side heading up towards the nail */
+ const wrap=(b,fromLeft)=>{
+  const cx=(b.x1+b.x2)/2,cy=(b.y1+b.y2)/2,rx=(b.x2-b.x1)/2+16,ry=(b.y2-b.y1)/2+12,pts=[];
+  const t0=.82*Math.PI,t1=-2.08*Math.PI,N=90;
+  for(let i=0;i<=N;i++){const u=i/N,t=t0+(t1-t0)*u,g=1+.12*u;
+   const x=cx+rx*g*Math.cos(t);pts.push([fromLeft?x:2*cx-x,cy+ry*g*Math.sin(t)])}
+  return pts;
+ };
+ const edge=left=>left?l:r;
+ /* going round the sheet's edge: the cord bends tightly round the glass border, just past it, like thread round a
+    board. Fixed shape, from (edge, y-6) round the outside to (edge, y+6). */
+ const TH=7;
+ const edgeWrap=(left,y)=>{const e=edge(left),sg=left?-1:1,pts=[];
+  for(let i=0;i<=14;i++){const a=-Math.PI/2+Math.PI*i/14;pts.push([e+sg*TH*Math.cos(a),y+6*Math.sin(a)])}
+  spans.push({layer:'back',fixed:true,p:pts,pinAll:true});return [e,y+6]};
+ /* long drops are taken in swags from edge to edge, behind and in front of the glass in turn, like a cord
+    wound round the sheet; each swag hangs freely, so it dips in a natural curve. An odd number of swags,
+    starting and ending behind the glass, always lands on the opposite edge. */
+ const swags=(A,B,freeEnd)=>{
+  const drop=B[1]-A[1];const n=drop>950?3:1;
+  let cur=A,leftNow=A[0]<=l+1;
+  for(let k=1;k<=n;k++){
+   leftNow=!leftNow;
+   if(k===n){hang(k%2?'back':'front',cur,B,1.1);cur=B;break}
+   const y=A[1]+drop*k/n;
+   hang(k%2?'back':'front',cur,[edge(leftNow),y-6],1.1);cur=edgeWrap(leftNow,y);
+  }
+  prev=cur;
+ };
+ const plan=[{enter:true,exit:false},{enter:true,exit:true},{enter:false,exit:true}];
+ let prev=[r+s*.45,0],firstHang=true;
+ knots.forEach((b,i)=>{
+  const pl=plan[Math.min(i,plan.length-1)];
+  const loop=wrap(b,pl.enter),start=loop[0],end=loop[loop.length-1];
+  const inY=start[1]-26,inA=[edge(pl.enter),inY-6];
+  if(firstHang)hang('back',prev,inA,1.12);else swags(prev,inA);
+  firstHang=false;
+  const inB=edgeWrap(pl.enter,inY);
+  hang('front',inB,start,1.04);
+  fixedRun('front',loop);
+  const dir=pl.enter?1:-1;
+  const nail=[Math.min(r-22,Math.max(l+22,end[0]+dir*30)),end[1]-30];
+  nails.push(nail);
+  hang('front',end,nail,1.03,true);
+  const outY=nail[1]+110;
+  hang('front',nail,[edge(pl.exit),outY-6],1.05);
+  prev=edgeWrap(pl.exit,outY);
+ });
+ /* down to the bottom in the same swags, then out through the bottom edge */
+ hang('back',prev,[prev[0]===l?r+s*.45:l-s*.45,h],1.14);
+ /* let it settle */
+ const G=.35;
+ const relax=(steps,passes,damp=.97)=>{for(let k=0;k<steps;k++)spans.forEach(sp=>{if(sp.fixed)return;
+  const p=sp.p,q=sp.q,n=p.length-1;
+  for(let i=1;i<n;i++){const vx=(p[i][0]-q[i][0])*damp,vy=(p[i][1]-q[i][1])*damp;q[i][0]=p[i][0];q[i][1]=p[i][1];p[i][0]+=vx;p[i][1]+=vy+G}
+  for(let j=0;j<passes;j++)for(let i=0;i<n;i++){const a=p[i],c=p[i+1],dx=c[0]-a[0],dy=c[1]-a[1],dd=Math.hypot(dx,dy)||1,f=(dd-sp.rest)/dd*.5;
+   if(i>0){a[0]+=dx*f;a[1]+=dy*f}if(i+1<n){c[0]-=dx*f;c[1]-=dy*f}}})};
+ relax(260,24);
+ spans.forEach(sp=>{if(!sp.fixed)sp.p.forEach((v,i)=>{sp.q[i][0]=v[0];sp.q[i][1]=v[1]})});
+ /* one continuous cord: join the spans, round off the corners a little (a real cord has some stiffness), then cut it
+    into runs wherever it changes layer */
+ const chain=()=>{const pts=[],lay=[],pin=[];
+  spans.forEach((sp,k)=>{sp.p.forEach((v,i)=>{if(k>0&&i===0)return;pts.push([v[0],v[1]]);lay.push(sp.layer);pin.push(!!(sp.pinAll||(sp.pinB&&i===sp.p.length-1)))})});
+  for(let pass=0;pass<5;pass++){const c=pts.map(v=>v.slice());for(let i=1;i<pts.length-1;i++){if(pin[i])continue;pts[i][0]=(c[i-1][0]+2*c[i][0]+c[i+1][0])/4;pts[i][1]=(c[i-1][1]+2*c[i][1]+c[i+1][1])/4}}
+  return{pts,lay}};
+ const first=chain(),cuts=[];let st=0;
+ for(let i=1;i<=first.pts.length;i++){if(i===first.pts.length||first.lay[i]!==first.lay[st]){cuts.push({layer:first.lay[st],a:Math.max(0,st-1),b:i-1});st=i}}
+ rope={spans,relax,chain,cuts,nails};
+ cuts.forEach(c=>out.push({layer:c.layer,d:smoothPath(first.pts.slice(c.a,c.b+1)),cut:c}));
+ return {w,h,l,r,top:g.top-paper.top,sh:g.height,runs:out};
 }
-if(threadDrawing&&glassSheet&&threadSections.every(Boolean)){
+
+function svgEl(tag,attrs){const e=document.createElementNS(SVGNS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e}
+function cordLayers(parent,shadowId,lift){
+ const shadow=svgEl('g',{class:'t-shadow',transform:lift?'translate(1.6 3)':'translate(.8 1.5)'});
+ const shadow2=svgEl('g',{class:'t-shadow2',transform:lift?'translate(2.4 4.4)':'translate(1.2 2.2)'});
+ const nap=svgEl('g',{class:'t-nap'}),base=svgEl('g',{class:'t-base'}),fleck=svgEl('g',{class:'t-fleck'}),pile=svgEl('g',{class:'t-pile'});
+ parent.append(shadow2,shadow,nap,base,fleck,pile);
+ return d=>[shadow2,shadow,nap,base,fleck,pile].map(g=>g.appendChild(svgEl('path',{d})));
+}
+function drawExhibitionThread(){
+ const built=buildThread();
+ if(!built)return;
+ const W=built.w.toFixed(1),H=built.h.toFixed(1),vb='0 0 '+W+' '+H;
+ backThread.setAttribute('viewBox',vb);frontThread.setAttribute('viewBox',vb);
+ backThread.replaceChildren();frontThread.replaceChildren();
+ const full={maskUnits:'userSpaceOnUse',x:0,y:0,width:W,height:H},fu={filterUnits:'userSpaceOnUse',x:0,y:0,width:W,height:H};
+ /* back: the whole cord, seen directly in the margins */
+ const bDefs=svgEl('defs',{}),bMask=svgEl('mask',{id:'vm-back-reveal',...full}),bSh=svgEl('filter',{id:'vm-back-shadow',...fu});
+ bSh.appendChild(svgEl('feGaussianBlur',{stdDeviation:1.4}));bDefs.append(bMask,bSh);
+ const bRoot=svgEl('g',{});backThread.append(bDefs,bRoot);
+ const addBack=cordLayers(bRoot,'vm-back-shadow',false);
+ /* front: only inside the sheet */
+ const fDefs=svgEl('defs',{}),fMask=svgEl('mask',{id:'vm-front-reveal',...full}),fSh=svgEl('filter',{id:'vm-front-shadow',...fu});
+ fSh.appendChild(svgEl('feGaussianBlur',{stdDeviation:2.2}));
+ const clip=svgEl('clipPath',{id:'vm-glass'});clip.appendChild(svgEl('rect',{x:built.l.toFixed(1),y:0,width:(built.r-built.l).toFixed(1),height:H}));
+ fDefs.append(fMask,fSh,clip);
+ const fRoot=svgEl('g',{'clip-path':'url(#vm-glass)'});
+ const over=svgEl('g',{});
+ const under=svgEl('g',{class:'t-under'}),under2=svgEl('g',{class:'t-under2'});
+ fRoot.append(under2,under,over);frontThread.append(fDefs,fRoot);
+ /* under the glass: drawn inside the sheet, so text and pictures sit above it */
+ underThread.setAttribute('viewBox',built.l.toFixed(1)+' '+built.top.toFixed(1)+' '+(built.r-built.l).toFixed(1)+' '+built.sh.toFixed(1));
+ underThread.replaceChildren();
+ const uDefs=svgEl('defs',{}),uMask=svgEl('mask',{id:'vm-under-reveal',...full}),uSoft=svgEl('filter',{id:'vm-soft',...fu});
+ uSoft.appendChild(svgEl('feGaussianBlur',{stdDeviation:2}));uDefs.append(uMask,uSoft);
+ underThread.append(uDefs);
+ const addOver=cordLayers(over,'vm-front-shadow',true);
+ const nailDefs=svgEl('radialGradient',{id:'vm-steel',cx:'38%',cy:'34%',r:'70%'});
+ [['0','#fbfcfd'],['.35','#d9dee2'],['.7','#9aa3a9'],['1','#5f676d']].forEach(([o,c])=>nailDefs.appendChild(svgEl('stop',{offset:o,'stop-color':c})));
+ fDefs.appendChild(nailDefs);
+ const nailG=svgEl('g',{class:'vm-nails'});
+ (rope&&rope.nails||[]).forEach(([x,y])=>{
+  nailG.append(svgEl('ellipse',{cx:(x+2.2).toFixed(1),cy:(y+3.4).toFixed(1),rx:7,ry:6,fill:'rgba(25,30,35,.22)'}),
+   svgEl('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:6.2,fill:'url(#vm-steel)',stroke:'rgba(45,52,58,.55)','stroke-width':.7}),
+   svgEl('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:3.6,fill:'none',stroke:'rgba(255,255,255,.55)','stroke-width':.6}),
+   svgEl('circle',{cx:(x-1.9).toFixed(1),cy:(y-2).toFixed(1),r:1.3,fill:'rgba(255,255,255,.9)'}));
+ });
+ frontThread.appendChild(nailG);
+ runs=[];samples=[];totalLen=0;
+ built.runs.forEach(run=>{
+  const shapes=addBack(run.d);
+  if(run.layer==='front')shapes.push(...addOver(run.d));else{shapes.push(under.appendChild(svgEl('path',{d:run.d})),under2.appendChild(svgEl('path',{d:run.d})))}
+  const m1=svgEl('path',{d:run.d}),m2=svgEl('path',{d:run.d}),m3=svgEl('path',{d:run.d});
+  bMask.appendChild(m1);fMask.appendChild(m2);uMask.appendChild(m3);
+  shapes.push(m1,m2,m3);
+  const len=m1.getTotalLength();
+  runs.push({els:[m1,m2,m3],shapes,cut:run.cut,start:totalLen,len});
+  for(let t=0;t<=len;t+=8){samples.push({g:totalLen+t,y:m1.getPointAtLength(t).y})}
+  totalLen+=len;
+ });
+ if(!motionOK)return;
+ target=penTarget();
+ if(revealed)drawn=target;
+ paint();
+}
+/* the cord sways a little when the page is scrolled, then settles */
+let swayRaf=0,swayFrames=0;
+function swayKick(dy){
+ if(!rope||!motionOK)return;
+ const k=Math.max(-1.2,Math.min(1.2,dy*.012));
+ rope.spans.forEach(sp=>{if(sp.fixed)return;const n=sp.p.length-1;for(let i=1;i<n;i++){sp.q[i][1]+=k*Math.sin(Math.PI*i/n)}});
+ swayFrames=Math.max(swayFrames,48);
+ if(!swayRaf)swayRaf=requestAnimationFrame(swayStep);
+}
+function swayStep(){
+ rope.relax(1,8,.86);
+ const c=rope.chain();
+ runs.forEach(r=>{if(!r.cut)return;const d=smoothPath(c.pts.slice(r.cut.a,r.cut.b+1));r.shapes.forEach(e=>e.setAttribute('d',d))});
+ swayRaf=--swayFrames>0?requestAnimationFrame(swayStep):0;
+}
+/* the light in the glass follows the scroll */
+function updateGlassLight(){
+ const max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);
+ const frac=Math.min(1,Math.max(0,window.scrollY/max));
+ const st=document.documentElement.style;
+ st.setProperty('--sheen',(14+frac*72).toFixed(2)+'%');
+ st.setProperty('--glow-x',(72-frac*44).toFixed(2)+'%');
+ st.setProperty('--refract',(.5+.5*Math.sin(frac*Math.PI*3)).toFixed(3));
+}
+let reachedY=0;
+function penTarget(){
+ const paperTop=document.body.getBoundingClientRect().top;
+ const max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);
+ const frac=Math.min(1,Math.max(0,window.scrollY/max));
+ /* the cord stays drawn as far as the reader has ever reached, even when the page is re-laid out or scrolled back up */
+ reachedY=Math.max(reachedY,window.innerHeight*(.82+.18*frac)-paperTop+(frac>.995?400:0));
+ const penY=reachedY;
+ for(const p of samples){if(p.y>penY)return p.g}
+ return totalLen;
+}
+function paint(){
+ runs.forEach(r=>{
+  const d=Math.min(r.len,Math.max(0,drawn-r.start)),state=d<=0?0:d>=r.len-.5?2:1;
+  if(state===r.state&&state!==1)return;
+  r.state=state;
+  r.shapes.forEach(e=>{
+   const tex=e.parentNode&&/t-(fleck|pile)/.test(e.parentNode.getAttribute('class')||'');
+   if(tex){e.style.visibility=state===2?'visible':'hidden';return}
+   if(state===2){e.style.strokeDasharray='';e.style.strokeDashoffset='';e.style.visibility='visible'}
+   else if(state===0){e.style.visibility='hidden'}
+   else{e.style.visibility='visible';e.style.strokeDasharray=r.len+' '+(r.len*2+40);e.style.strokeDashoffset=String(r.len-d)}
+  });
+ });
+}
+function animate(){
+ if(animating)return;animating=true;
+ const step=()=>{
+  const diff=target-drawn;
+  if(Math.abs(diff)<.5){drawn=target;paint();animating=false;return}
+  drawn+=Math.sign(diff)*Math.max(1.5,Math.abs(diff)*(revealed?.12:.035));
+  paint();requestAnimationFrame(step);
+ };
+ requestAnimationFrame(step);
+}
+if(backThread&&glassSheet&&threadSections.every(Boolean)){
  drawExhibitionThread();
  if('ResizeObserver' in window){
   const observer=new ResizeObserver(drawExhibitionThread);
@@ -470,7 +842,94 @@ if(threadDrawing&&glassSheet&&threadSections.every(Boolean)){
  }
  window.addEventListener('resize',drawExhibitionThread,{passive:true});
  document.fonts?.ready.then(drawExhibitionThread);
+ if(motionOK){
+  /* the first loop is drawn once the opening text has settled */
+  setTimeout(()=>{target=penTarget();animate();setTimeout(()=>{revealed=true},2600)},1500);
+  window.addEventListener('scroll',()=>{if(!revealed&&drawn===0)return;target=Math.max(target,penTarget());animate()},{passive:true});
+  let lightTick=false,swayY=window.scrollY;updateGlassLight();
+  /* no sway while scrolling: the cord hangs still, which keeps scrolling smooth */
+  window.addEventListener('scroll',()=>{if(lightTick)return;lightTick=true;requestAnimationFrame(()=>{updateGlassLight();lightTick=false})},{passive:true});
+ }
 }
+if(motionOK){
+ const revealTargets=threadSections.filter(Boolean);
+ revealTargets.forEach(el=>el.classList.add('vm-reveal'));
+ if('IntersectionObserver' in window){
+  const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('is-in');io.unobserve(e.target)}}),{threshold:.12});
+  revealTargets.forEach(el=>io.observe(el));
+ }else revealTargets.forEach(el=>el.classList.add('is-in'));
+}
+(function setupLens(){
+ const mq=q=>window.matchMedia&&window.matchMedia(q).matches;
+ if(mq('(prefers-reduced-transparency: reduce)')||mq('(prefers-contrast: more)')||!glassSheet)return;
+ const lens=document.createElement('canvas');lens.className='vm-lens';lens.setAttribute('aria-hidden','true');
+ document.body.insertBefore(lens,document.body.firstChild);
+ const lctx=lens.getContext('2d');
+ const img=new Image();img.src='./gallery-overview-artwork.webp';
+ function noiseField(seed,cell){
+  let st=seed>>>0;const rnd=()=>{st=(st*1664525+1013904223)>>>0;return st/4294967296};
+  const N=256,lat=new Float32Array(N*N);for(let i=0;i<lat.length;i++)lat[i]=rnd();
+  const sm=t=>t*t*(3-2*t);
+  return (x,y)=>{const gx=x/cell,gy=y/cell,x0=Math.floor(gx),y0=Math.floor(gy),fx=sm(gx-x0),fy=sm(gy-y0);
+   const i=(a,b)=>lat[((b&255)*N)+(a&255)];
+   const a=i(x0,y0),b2=i(x0+1,y0),c=i(x0,y0+1),d=i(x0+1,y0+1);
+   return a+(b2-a)*fx+(c-a)*fy+(a-b2-c+d)*fx*fy};
+ }
+ const k=.5;let st=null,raf=0;
+ /* the still artwork at viewport size (as the page background draws it), and the glass's ripple field */
+ function build(){
+  const vw=innerWidth,vh=innerHeight,g=glassSheet.getBoundingClientRect(),mobile=mq('(max-width:600px)');
+  const SW=Math.max(1,Math.round(vw*k)),SH=Math.max(1,Math.round(vh*k)),W=Math.max(1,Math.round(g.width*k)),H=SH;
+  const FH=Math.max(1,Math.round(g.height*k));
+  const sc=document.createElement('canvas');sc.width=SW;sc.height=SH;
+  const sx=sc.getContext('2d',{willReadFrequently:true});
+  const iw=img.naturalWidth,ih=img.naturalHeight,s2=Math.max(SW/iw,SH/ih),dw=iw*s2,dh=ih*s2,px=mobile?.62:.5,py=mobile?.48:.5;
+  sx.drawImage(img,(SW-dw)*px,(SH-dh)*py,dw,dh);
+  const gr=sx.createLinearGradient(0,0,0,SH);
+  if(mobile){gr.addColorStop(0,'rgba(255,255,255,.04)');gr.addColorStop(1,'rgba(255,255,255,.16)')}
+  else{gr.addColorStop(0,'rgba(255,255,255,.08)');gr.addColorStop(.62,'rgba(255,255,255,.22)');gr.addColorStop(1,'rgba(255,255,255,.19)')}
+  sx.fillStyle=gr;sx.fillRect(0,0,SW,SH);
+  let src;try{src=new Uint32Array(sx.getImageData(0,0,SW,SH).data.buffer)}catch(e){return false}
+  const nx1=noiseField(11,90*k),ny1=noiseField(23,110*k),nx2=noiseField(37,34*k),ny2=noiseField(41,40*k);
+  const S=23,edgeW=64*k,dx=new Int8Array(W*FH),dy=new Int8Array(W*FH);
+  for(let y=0;y<FH;y++)for(let x=0;x<W;x++){
+   const e=Math.max(0,1-Math.min(x,W-1-x)/edgeW),boost=1+1.6*e*e,i=y*W+x;
+   let ddx=(nx1(x,y)-.5+.45*(nx2(x,y)-.5))*S*boost,ddy=(ny1(x,y)-.5+.45*(ny2(x,y)-.5))*S*boost;
+   if(e>0)ddx+=(x<W/2?1:-1)*e*e*5;
+   dx[i]=Math.max(-127,Math.min(127,Math.round(ddx)));dy[i]=Math.max(-127,Math.min(127,Math.round(ddy)));
+  }
+  lens.width=W;lens.height=H;
+  Object.assign(lens.style,{left:g.left+'px',width:g.width+'px',height:vh+'px'});
+  const out=lctx.createImageData(W,H);
+  st={SW,SH,W,H,FH,src,dx,dy,out,o32:new Uint32Array(out.data.buffer),top:g.top+window.scrollY,left:g.left};
+  return true;
+ }
+ /* refract the still artwork through the part of the glass that is on screen now */
+ function render(){
+  raf=0;if(!st)return;
+  const {SW,SH,W,H,FH,src,dx,dy,o32}=st;
+  const row0=Math.round((window.scrollY-st.top)*k),ox=Math.round(st.left*k);
+  for(let y=0;y<H;y++){
+   const fr=Math.min(FH-1,Math.max(0,y+row0))*W,orow=y*W;
+   for(let x=0;x<W;x++){
+    const i=fr+x;let sx=x+ox+dx[i],sy=y+dy[i];
+    if(sx<0)sx=0;else if(sx>=SW)sx=SW-1;if(sy<0)sy=0;else if(sy>=SH)sy=SH-1;
+    o32[orow+x]=src[sy*SW+sx];
+   }
+  }
+  lctx.putImageData(st.out,0,0);
+ }
+ const queue=()=>{if(!raf)raf=requestAnimationFrame(render)};
+ let rt=0;const rebuild=()=>{clearTimeout(rt);rt=setTimeout(()=>{if(build()){document.documentElement.classList.add('has-lens');render()}},200)};
+ img.decode().then(()=>{
+  if(!build())return;
+  document.documentElement.classList.add('has-lens');render();
+  window.addEventListener('scroll',queue,{passive:true});
+  window.addEventListener('resize',rebuild,{passive:true});
+  document.fonts?.ready.then(rebuild);
+  if('ResizeObserver' in window)new ResizeObserver(rebuild).observe(glassSheet);
+ }).catch(()=>{});
+})();
 document.getElementById('play-film').addEventListener('click',function(){
  const player=document.createElement('iframe');
  player.title='Void Monument projection animation on YouTube';
