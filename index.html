@@ -450,9 +450,10 @@ nav a{font-weight:500}
 /* a soft light under the pointer, inside the glass, behind the text */
 .vm-glint-wrap{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .3s var(--ease-out)}
 .vm-glint-wrap.on{opacity:1}
+.vm-spot-touch{width:360px!important;height:360px!important}
 .vm-spot{position:absolute;left:0;top:0;width:520px;height:520px;border-radius:50%;will-change:transform;
  background:radial-gradient(circle,rgba(255,255,255,.5),rgba(255,255,255,.16) 38%,rgba(255,255,255,0) 68%)}
-@media(prefers-reduced-motion:reduce){.vm-nail.tap,.vm-nail.tap .vm-glint{animation:none}}
+@media(prefers-reduced-motion:reduce){.vm-nail.tap{animation:none}}
 /* the film: the poster stays until the player has loaded, then fades away over it */
 .film-media>iframe{opacity:0;transition:opacity .3s var(--ease-out)}
 .film-media.is-ready>iframe{opacity:1}
@@ -474,7 +475,8 @@ nav a{font-weight:500}
 /* entering the work: the glass frosts over, then the WebXR page opens */
 .vm-leave{position:fixed;inset:0;z-index:50;pointer-events:none;background:rgb(255 255 255 / 0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);transition:background .22s var(--ease-out),backdrop-filter .22s var(--ease-out),-webkit-backdrop-filter .22s var(--ease-out)}
 .vm-leave.on{background:rgb(255 255 255 / .82);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
-@media(prefers-reduced-motion:reduce){.vm-zoom img,.vm-zoom::backdrop{transition:none}.vm-leave{transition:none}}
+@media(prefers-reduced-motion:reduce){.vm-zoom img{transition:opacity .2s var(--ease-out)}
+ .js-motion .hero.stage :is(h1,.eyebrow,.intro,.actions,.experience-note){animation:vm-fade .4s var(--ease-out) both}}
 /* grain: dithers banding in the frost so it reads as a material, not a gradient */
 .reading-strip::after{
  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
@@ -545,7 +547,7 @@ nav a{font-weight:500}
 </div>
 <script>
 const motionOK=!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-if(motionOK)document.documentElement.classList.add('js-motion');
+document.documentElement.classList.add('js-motion');
 const SVGNS='http://www.w3.org/2000/svg';
 const backThread=document.querySelector('.exhibition-thread');
 const glassSheet=document.querySelector('.reading-strip');
@@ -567,9 +569,9 @@ if(backThread){
 const threadSections=['spaces','about','exhibition','gallery'].map(id=>document.getElementById(id));
 /* The words the thread winds around, in reading order. */
 const knotSelectors=['.hero .intro strong','#about .prose p:nth-of-type(2) strong','#exhibition .prose strong'];
-let runs=[],samples=[],totalLen=0,drawn=0,target=0,revealed=!motionOK,animating=false;
+let runs=[],samples=[],totalLen=0,drawn=0,target=0,revealed=true,animating=false;
 
-let rope=null,nailEls=[],knotMarks=[],tipEl=null,stripBounds=[0,0];
+let noDraw=false,rope=null,nailEls=[],knotMarks=[],tipEl=null,stripBounds=[0,0];
 /* a smooth curve through a list of points (Catmull-Rom as cubic Béziers) */
 function smoothPath(pts,from=0,to=pts.length-1){
  const f=n=>n.toFixed(1);let d='M'+f(pts[from][0])+','+f(pts[from][1]);
@@ -829,8 +831,9 @@ function drawExhibitionThread(){
  built.runs.forEach(run=>{
   const shapes=addBack(run.d);
   if(run.layer==='front')shapes.push(...addOver(run.d));else{shapes.push(under.appendChild(svgEl('path',{d:run.d})),under2.appendChild(svgEl('path',{d:run.d})))}
-  const m1=svgEl('path',{d:run.d});bMask.appendChild(m1);
-  const len=m1.getTotalLength();
+  const m1=shapes[3];
+  let len=m1.getTotalLength();
+  if(!(len>0)){const tmp=svgEl('path',{d:run.d});backThread.appendChild(tmp);len=tmp.getTotalLength();tmp.remove()}
   runs.push({els:[m1],shapes,cut:run.cut,start:totalLen,len,layer:run.layer});
   for(let t=0;t<=len;t+=8){const pt=m1.getPointAtLength(t);samples.push({g:totalLen+t,x:pt.x,y:pt.y})}
   totalLen+=len;
@@ -840,7 +843,9 @@ function drawExhibitionThread(){
  nailEls.forEach(n=>{n.at=nearestG(n.x,n.y)});
  knotMarks=(rope&&rope.knotEnds||[]).map((e,i)=>({el:document.querySelector(knotSelectors[i]),at:nearestG(e[0],e[1])}));
  stripBounds=[built.l,built.r];
- if(!motionOK){knotMarks.forEach(k=>k.el&&k.el.classList.add('vm-caught'));tipEl.style.display='none';return}
+ /* if the browser could not measure the cord, show it whole rather than not at all */
+ if(!(totalLen>1)){runs.forEach(r=>{r.state=2;r.shapes.forEach(e=>{e.style.visibility='visible';e.style.strokeDasharray='';e.style.strokeDashoffset=''})});
+  nailEls.forEach(n=>n.done=true);knotMarks.forEach(k=>k.el&&k.el.classList.add('vm-caught'));tipEl.style.display='none';noDraw=true;return}
  target=penTarget();
  drawn=target;
  paint();
@@ -881,6 +886,7 @@ function penTarget(){
  return totalLen;
 }
 function paint(){
+ if(noDraw)return;
  runs.forEach(r=>{
   const d=Math.min(r.len,Math.max(0,drawn-r.start)),state=d<=0?0:d>=r.len-.5?2:1;
   if(state===r.state&&state!==1)return;
@@ -924,11 +930,13 @@ if(backThread&&glassSheet&&threadSections.every(Boolean)){
   observer.observe(glassSheet);
   threadSections.forEach(section=>observer.observe(section));
  }
- window.addEventListener('resize',drawExhibitionThread,{passive:true});
+ /* phones resize the window every time the browser bar slides in or out while scrolling; the cord only
+    depends on the page's width, so rebuild it only when that changes */
+ let lastW=innerWidth;
+ window.addEventListener('resize',()=>{if(Math.abs(innerWidth-lastW)<2)return;lastW=innerWidth;drawExhibitionThread()},{passive:true});
  document.fonts?.ready.then(drawExhibitionThread);
- if(motionOK){
-  /* the cord is drawn only as the reader scrolls down, at the reader's pace */
-  revealed=true;
+ {
+  /* the cord is drawn only as the reader scrolls down, at the reader's pace (with reduced motion too: it moves only when the reader does) */
   window.addEventListener('scroll',()=>{target=Math.max(target,penTarget());animate()},{passive:true});
   let lightTick=false,swayY=window.scrollY;updateGlassLight();
   /* no sway while scrolling: the cord hangs still, which keeps scrolling smooth */
@@ -1017,6 +1025,18 @@ if(backThread&&glassSheet&&threadSections.every(Boolean)){
  glassSheet.addEventListener('pointermove',e=>{const r=glassSheet.getBoundingClientRect();x=e.clientX-r.left;y=e.clientY-r.top;wrap.classList.add('on');if(!raf)raf=requestAnimationFrame(place)});
  glassSheet.addEventListener('pointerleave',()=>wrap.classList.remove('on'));
 })();
+(function glassTouch(){
+ const mq=q=>window.matchMedia&&window.matchMedia(q).matches;
+ if(!glassSheet||mq('(hover: hover) and (pointer: fine)')||mq('(prefers-reduced-transparency: reduce)'))return;
+ const wrap=document.createElement('div');wrap.className='vm-glint-wrap';wrap.setAttribute('aria-hidden','true');
+ const spot=document.createElement('div');spot.className='vm-spot vm-spot-touch';wrap.appendChild(spot);glassSheet.prepend(wrap);
+ let x=0,y=0,raf=0,off=0;
+ const place=()=>{raf=0;spot.style.transform='translate3d('+(x-180)+'px,'+(y-180)+'px,0)'};
+ const at=t=>{const r=glassSheet.getBoundingClientRect();x=t.clientX-r.left;y=t.clientY-r.top;if(!raf)raf=requestAnimationFrame(place)};
+ glassSheet.addEventListener('touchstart',e=>{clearTimeout(off);at(e.touches[0]);wrap.classList.add('on')},{passive:true});
+ glassSheet.addEventListener('touchmove',e=>at(e.touches[0]),{passive:true});
+ glassSheet.addEventListener('touchend',()=>{off=setTimeout(()=>wrap.classList.remove('on'),350)},{passive:true});
+})();
 document.getElementById('play-film').addEventListener('click',function(){
  const box=document.getElementById('film-player'),poster=box.querySelector('img'),btn=this;
  if(box.classList.contains('is-loading'))return;
@@ -1054,8 +1074,8 @@ document.getElementById('play-film').addEventListener('click',function(){
   from={x:t.left+t.width/2-w*c/2,y:t.top+t.height/2-h*c/2,c,ix:(w-vw)/2,iy:(h-vh)/2};
   img.style.width=w+'px';img.style.height=h+'px';
  }
- const setStart=()=>{img.style.transform='translate('+from.x+'px,'+from.y+'px) scale('+from.c+')';img.style.clipPath='inset('+from.iy+'px '+from.ix+'px)'};
- const setEnd=()=>{img.style.transform='translate('+fit.x+'px,'+fit.y+'px) scale(1)';img.style.clipPath='inset(0px 0px)'};
+ const setEnd=()=>{img.style.transform='translate('+fit.x+'px,'+fit.y+'px) scale(1)';img.style.clipPath='inset(0px 0px)';img.style.opacity='1'};
+ const setStart=()=>{if(reduce){setEnd();img.style.opacity='0';return}img.style.transform='translate('+from.x+'px,'+from.y+'px) scale('+from.c+')';img.style.clipPath='inset('+from.iy+'px '+from.ix+'px)'};
  let opener=null;
  async function open(a){
   if(busy)return;busy=true;opener=a;
@@ -1077,8 +1097,7 @@ document.getElementById('play-film').addEventListener('click',function(){
   geometry(thumb);setEnd();img.getBoundingClientRect();
   dlg.classList.add('is-closing');dlg.classList.remove('is-open');setStart();
   const done=()=>{dlg.close();dlg.classList.remove('is-closing');thumb.style.visibility='';opener&&opener.focus({preventScroll:true})};
-  if(reduce)return done();
-  setTimeout(done,270);
+  setTimeout(done,reduce?210:270);
  }
  links.forEach(a=>a.addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();open(a)}));
  dlg.addEventListener('click',shut);
@@ -1091,7 +1110,7 @@ document.getElementById('play-film').addEventListener('click',function(){
  if(!a)return;
  const veil=document.createElement('div');veil.className='vm-leave';veil.setAttribute('aria-hidden','true');document.body.appendChild(veil);
  a.addEventListener('click',e=>{
-  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0||!motionOK)return;
+  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
   e.preventDefault();veil.classList.add('on');
   setTimeout(()=>{location.href=a.href},200);
  });
