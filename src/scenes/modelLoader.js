@@ -21,14 +21,19 @@ async function loadFromParts(glbPath, onProgress) {
   if (!parts) throw new Error(`Missing model manifest entry for ${name}`);
 
   const abort = new AbortController();
-  const readers = parts.map((part) =>
+  // Each part's size comes from its Content-Length; once every part has
+  // answered, the total is known and progress can be reported as a share.
+  const sizes = new Array(parts.length).fill(null);
+  const readers = parts.map((part, i) =>
     fetch(assetUrl('/models/' + part), { signal: abort.signal })
       .then((res) => {
         if (!res.ok || !res.body) throw new Error(`${part}: HTTP ${res.status}`);
+        sizes[i] = Number(res.headers.get('content-length')) || 0;
         return { reader: res.body.getReader() };
       })
       .catch((error) => ({ error }))
   );
+  const knownTotal = () => (sizes.every((size) => size > 0) ? sizes.reduce((a, b) => a + b, 0) : 0);
 
   let index = 0;
   let loaded = 0;
@@ -47,9 +52,9 @@ async function loadFromParts(glbPath, onProgress) {
           if (!done) {
             loaded += value.byteLength;
             const now = performance.now();
-            if (onProgress && now - lastReport > 500) {
+            if (onProgress && now - lastReport > 100) {
               lastReport = now;
-              onProgress(loaded);
+              onProgress(loaded, knownTotal());
             }
             controller.enqueue(value);
             return;
@@ -83,7 +88,7 @@ async function loadFromParts(glbPath, onProgress) {
 function loadOriginal(glbPath, onProgress) {
   if (USE_PARTS) return loadFromParts(glbPath, onProgress);
   return loader
-    .loadAsync(assetUrl(glbPath), (event) => onProgress?.(event.loaded))
+    .loadAsync(assetUrl(glbPath), (event) => onProgress?.(event.loaded, event.lengthComputable ? event.total : 0))
     .then((gltf) => gltf.scene);
 }
 

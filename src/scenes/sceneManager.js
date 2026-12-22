@@ -206,7 +206,8 @@ export class SceneManager {
     this._loadToken = 0;
     this.onLevelChange = null; // optional callback(level, spawn, lighting)
     // Optional loading callbacks for the overlay: onLevelStart(level),
-    // onLevelProgress(level, bytesLoaded), onLevelError(level, error).
+    // onLevelProgress(level, bytesLoaded, bytesTotal or 0 if unknown),
+    // onLevelError(level, error).
     this.onLevelStart = null;
     this.onLevelProgress = null;
     this.onLevelError = null;
@@ -227,8 +228,8 @@ export class SceneManager {
     // only cleared once the new one is ready, and kept if the download fails.
     let root;
     try {
-      root = await loadLevelRoot(level.glb, (loaded) => {
-        if (token === this._loadToken) this.onLevelProgress?.(level, loaded);
+      root = await loadLevelRoot(level.glb, (loaded, total) => {
+        if (token === this._loadToken) this.onLevelProgress?.(level, loaded, total);
       });
     } catch (err) {
       console.error(`[SceneManager] Failed to load ${level.glb}`, err);

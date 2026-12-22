@@ -6,11 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Void Monument · WebXR</title>
   </head>
-  <body>
+  <body class="loading">
     <div id="app"></div>
-    <div id="loading-overlay" role="status" aria-live="polite">
+    <div id="loading-overlay" class="first" role="status" aria-live="polite">
       <div>
         <strong id="load-title">Loading Void Monument…</strong>
+        <div id="load-cord"></div>
         <span id="load-detail">Preparing the central monument.</span>
         <button type="button" id="load-retry" hidden>Try again</button>
         <button type="button" id="load-stay" hidden>Stay in this scene</button>

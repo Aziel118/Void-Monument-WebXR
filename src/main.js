@@ -5,6 +5,7 @@ import { setupFlyControls } from './desktop/flyControls.js';
 import { SceneManager } from './scenes/sceneManager.js';
 import { updateRotators } from './behaviors/rotateSelfY.js';
 import { findPortalRoot } from './world/portal.js';
+import { createLoadingCord } from './loadingCord.js';
 import './style.css';
 
 const container = document.getElementById('app');
@@ -23,14 +24,36 @@ const isTouch =
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 document.body.classList.toggle('touch-mode', isTouch);
 
-function showLoading(title, detail, retry, stay) {
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const loadingCord = createLoadingCord(document.getElementById('load-cord'), { reducedMotion });
+loadingCord.reset();
+let showTimer = 0;
+
+function setLoadingText(title, detail, retry, stay) {
   loadTitle.textContent = title;
   loadDetail.textContent = detail;
-  loadingOverlay.classList.remove('finished');
   loadRetry.hidden = !retry;
   loadRetry.onclick = retry || null;
   loadStay.hidden = !stay;
   loadStay.onclick = stay || null;
+}
+
+function showOverlay() {
+  clearTimeout(showTimer);
+  loadingOverlay.classList.remove('finished');
+  document.body.classList.add('loading');
+}
+
+function hideOverlay() {
+  clearTimeout(showTimer);
+  loadingOverlay.classList.add('finished');
+  loadingOverlay.classList.remove('first');
+  document.body.classList.remove('loading');
+}
+
+function showLoading(title, detail, retry, stay) {
+  setLoadingText(title, detail, retry, stay);
+  showOverlay();
 }
 
 const scene = new THREE.Scene();
@@ -52,6 +75,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: !isTouch, powerPreference: 'high-performance' });
 } catch (err) {
+  loadingCord.fail();
   showLoading(
     'This browser could not start 3D.',
     'The interactive edition needs WebGL 2. Try opening the link in a full browser with hardware acceleration enabled.'
@@ -175,19 +199,33 @@ function applyLevelLighting({ light, bbox }, level) {
   cam.updateProjectionMatrix();
 }
 
-sceneManager.onLevelStart = (level) => showLoading(`Loading ${level.title}…`, 'This scene is loaded on demand.');
-sceneManager.onLevelProgress = (level, loaded) => {
-  loadDetail.textContent = `${(loaded / 1e6).toFixed(1)} MB downloaded`;
+// Switching scenes: the frost comes over the current scene and a fresh cord
+// starts. A scene visited before is ready almost at once, so the frost only
+// comes if loading takes longer than a moment, instead of flickering.
+let loadingLevelId = null;
+sceneManager.onLevelStart = (level) => {
+  loadingLevelId = level.id;
+  setLoadingText(`Loading ${level.title}…`, 'This scene is loaded on demand.');
+  loadingCord.reset();
+  if (loadingOverlay.classList.contains('finished')) showTimer = setTimeout(showOverlay, 150);
+};
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
+sceneManager.onLevelProgress = (level, loaded, total) => {
+  loadingCord.progress(loaded, total);
+  if (total > 0 && loaded >= total) loadDetail.textContent = 'Unpacking the scene…';
+  else loadDetail.textContent = total > 0 ? `${mb(loaded)} of ${mb(total)} MB` : `${mb(loaded)} MB downloaded`;
 };
 // A failed load leaves the previous scene in place underneath, so besides
 // trying again the visitor can simply go back to where they were.
-sceneManager.onLevelError = (level) =>
+sceneManager.onLevelError = (level) => {
+  loadingCord.fail();
   showLoading(
     'This scene did not load.',
     'Check your connection and try again.',
     () => sceneManager.goTo(level.id),
-    sceneManager.current ? () => loadingOverlay.classList.add('finished') : null
+    sceneManager.current ? hideOverlay : null
   );
+};
 sceneManager.onLevelChange = (level, spawn, lighting) => {
   returnButton.hidden = level.isHub;
   if (!renderer.xr.isPresenting) {
@@ -195,7 +233,18 @@ sceneManager.onLevelChange = (level, spawn, lighting) => {
     fly.faceWorldPoint(target);
   }
   applyLevelLighting(lighting, level);
-  loadingOverlay.classList.add('finished');
+  // Already clear (a scene that loaded in a blink): nothing to lift.
+  if (loadingOverlay.classList.contains('finished')) {
+    clearTimeout(showTimer);
+    return;
+  }
+  // Otherwise the cord is drawn to the last nail, which is tapped, and then
+  // the frost lifts off the scene.
+  loadDetail.textContent = '';
+  const id = level.id;
+  loadingCord.finish().then(() => {
+    if (loadingLevelId === id) hideOverlay();
+  });
 };
 
 const returnButton = buildReturnButton(sceneManager);
