@@ -536,6 +536,18 @@ nav a{font-weight:500}
   .reading-strip{background:#121014;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
  }
 }
+
+/* Moving between the homepage and the work (browsers with cross-page view transitions):
+   the title travels into the loading screen's title while the page frosts away behind it.
+   Elsewhere the frost veil above does the same job. */
+@view-transition{navigation:auto}
+.hero.stage h1{view-transition-name:vm-title}
+::view-transition-group(vm-title){animation-duration:.62s;animation-timing-function:var(--ease-drawer)}
+::view-transition-old(root){animation:vt-frost-out .4s var(--ease-out) both}
+::view-transition-new(root){animation:vt-reveal .4s var(--ease-out) .06s both}
+@keyframes vt-frost-out{to{opacity:0;filter:blur(14px)}}
+@keyframes vt-reveal{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
 </style>
 </head>
 <body>
@@ -1164,6 +1176,8 @@ document.getElementById('play-film').addEventListener('click',function(){
  const veil=document.createElement('div');veil.className='vm-leave';veil.setAttribute('aria-hidden','true');document.body.appendChild(veil);
  a.addEventListener('click',e=>{
   if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
+  /* where the browser carries the title across pages itself, just go */
+  if('PageRevealEvent' in window&&CSS.supports('view-transition-name: a'))return;
   e.preventDefault();veil.classList.add('on');
   setTimeout(()=>{location.href=a.href},200);
  });
