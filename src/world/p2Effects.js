@@ -1,6 +1,65 @@
 import * as THREE from 'three';
 
 const HAND_NAME = /^Genesis8Male/;
+const SUN_NAME = '太阳';
+
+// The boundary at "c" in the section drawing: an invisible line the body
+// cannot cross, while sight carries on past the hands and the peak to the
+// sun. It is a circle on the ground centred under the sun, drawn just
+// outside the nearest hand that stands on the ground, so those hands are
+// all on the far side of it and it sits at the same distance from the sun
+// whichever way the visitor approaches. (Arms floating overhead don't
+// count: the body passes under them.) Nothing marks it in the scene. The
+// visitor slides along it rather than stopping dead, can still turn and
+// look anywhere, and can move freely on their own side. It is measured on
+// the ground plane only, so flying up on desktop doesn't get over it.
+export function createSightBoundary(root, groundY, margin = 0.5) {
+  root.updateMatrixWorld(true);
+  let sun = null;
+  const hands = [];
+  root.traverse((obj) => {
+    if (!sun && obj.name === SUN_NAME) sun = obj.getWorldPosition(new THREE.Vector3());
+    if (obj.isMesh && HAND_NAME.test(obj.name)) hands.push(obj);
+  });
+  if (!sun || hands.length === 0) return null;
+
+  const cx = sun.x;
+  const cz = sun.z;
+  const v = new THREE.Vector3();
+  let radius = 0;
+  hands.forEach((hand) => {
+    const pos = hand.geometry.attributes.position;
+    let lowest = Infinity;
+    let farthest = 0;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(hand.matrixWorld);
+      lowest = Math.min(lowest, v.y);
+      farthest = Math.max(farthest, Math.hypot(v.x - cx, v.z - cz));
+    }
+    if (lowest < groundY + 2) radius = Math.max(radius, farthest);
+  });
+  if (radius === 0) return null;
+  radius += margin;
+
+  return {
+    radius,
+    center: new THREE.Vector2(cx, cz),
+    update() {},
+    resolveCollision(playerRig) {
+      const dx = playerRig.position.x - cx;
+      const dz = playerRig.position.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d >= radius) return;
+      if (d < 1e-6) {
+        playerRig.position.z = cz + radius;
+        return;
+      }
+      playerRig.position.x = cx + (dx / d) * radius;
+      playerRig.position.z = cz + (dz / d) * radius;
+    },
+  };
+}
+
 // The real topmost vertex of a mesh, in world space - not its bounding
 // box's max corner, which combines the independently-maximized X/Y/Z axes
 // into a point that usually isn't actually on the surface at all. These

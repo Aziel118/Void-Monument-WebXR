@@ -28,3 +28,4 @@ dist-ssr
 public/models/
 packed-models/
 scratch-*.mjs
+.claude/settings.local.json
