@@ -1,0 +1,77 @@
+// Data-driven level list. Each entry mirrors one of the original Unity build
+// scenes (Assets/vr monument/**/*.unity), which were chained together via
+// SceneSwitcher.cs. Instead of reproducing the exact in-scene UI buttons,
+// this project uses a hub-and-spoke layout: the jade artifact scene is the
+// hub, and each P-area is reachable (and returnable-from) via a portal.
+//
+// `sky` traces each scene's actual RenderSettings.m_SkyboxMaterial back to
+// its source texture (either a Skybox/Panoramic equirect or a Skybox/6-Sided
+// cubemap). P4 and P5 use Unity's built-in default skybox (no custom asset),
+// so they fall back to a plain blue sky instead (see world/environment.js).
+export const LEVELS = [
+  {
+    id: 'hub',
+    title: 'Jade Void Monument',
+    glb: '/models/MainArtifact.glb',
+    spawn: [0, 0, 3.5],
+    color: 0xf5f0e6,
+    sky: { type: 'equirect', url: '/sky/hub.jpg' },
+    isHub: true,
+  },
+  {
+    id: 'p1',
+    title: 'P1',
+    glb: '/models/P1.glb',
+    spawn: [0, 0, 3],
+    color: 0xff8787,
+    sky: { type: 'equirect', url: '/sky/p1.jpg' },
+    envHdr: '/hdr/Bright_Michigan_Fun_Room.exr',
+  },
+  {
+    id: 'p2',
+    title: 'P2',
+    glb: '/models/P2.glb',
+    spawn: [0, 0, 3],
+    color: 0xffa94d,
+    sky: { type: 'equirect', url: '/sky/p2.jpg' },
+    // The flat directional sun + ambient hemisphere light everything in the
+    // scene equally regardless of distance, which read as uniformly bright;
+    // this space gets its own point light instead (see p2Effects.js), so
+    // the general light here is turned down to let that point light's own
+    // falloff actually show as a bright-near-dark-far contrast.
+    lightScale: 0.45,
+  },
+  {
+    id: 'p3',
+    title: 'P3',
+    glb: '/models/P3.glb',
+    spawn: [0, 0, 3],
+    color: 0x4dabf7,
+    sky: {
+      type: 'cube',
+      urls: ['/sky/p3/px.jpg', '/sky/p3/nx.jpg', '/sky/p3/py.jpg', '/sky/p3/ny.jpg', '/sky/p3/pz.jpg', '/sky/p3/nz.jpg'],
+    },
+    envHdr: '/hdr/kloppenheim_06_puresky_4k.hdr',
+  },
+  { id: 'p4', title: 'P4', glb: '/models/P4.glb', spawn: [0, 0, 3], color: 0x69db7c },
+  { id: 'p5', title: 'P5', glb: '/models/P5.glb', spawn: [0, 0, 3], color: 0xda77f2 },
+  {
+    id: 'p6',
+    title: 'P6',
+    glb: '/models/P6.glb',
+    spawn: [0, 0, 3],
+    color: 0xffd43b,
+    sky: { type: 'equirect', url: '/sky/p6.jpg' },
+  },
+  {
+    id: 'p7',
+    title: 'P7',
+    glb: '/models/P7.glb',
+    spawn: [0, 0, 3],
+    color: 0x38d9a9,
+    sky: {
+      type: 'cube',
+      urls: ['/sky/p7/px.jpg', '/sky/p7/nx.jpg', '/sky/p7/py.jpg', '/sky/p7/ny.jpg', '/sky/p7/pz.jpg', '/sky/p7/nz.jpg'],
+    },
+  },
+];

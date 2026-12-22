@@ -1,0 +1,15 @@
+name: Publish the site after an XR change
+on:
+  push:
+    branches: [xr-source]
+permissions: {}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the site build on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run void-webxr-pages.yml --repo "$GITHUB_REPOSITORY" --ref main

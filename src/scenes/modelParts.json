@@ -1,0 +1,40 @@
+{
+  "MainArtifact.glb": [
+    "v2-MainArtifact.glb-p00.bin",
+    "v2-MainArtifact.glb-p01.bin",
+    "v2-MainArtifact.glb-p02.bin"
+  ],
+  "P1.glb": [
+    "v2-P1.glb-p00.bin",
+    "v2-P1.glb-p01.bin"
+  ],
+  "P2.glb": [
+    "v2-P2.glb-p00.bin",
+    "v2-P2.glb-p01.bin",
+    "v2-P2.glb-p02.bin",
+    "v2-P2.glb-p03.bin",
+    "v2-P2.glb-p04.bin",
+    "v2-P2.glb-p05.bin"
+  ],
+  "P3.glb": [
+    "v2-P3.glb-p00.bin",
+    "v2-P3.glb-p01.bin",
+    "v2-P3.glb-p02.bin"
+  ],
+  "P4.glb": [
+    "P4.glb.part00.bin"
+  ],
+  "P5.glb": [
+    "v2-P5.glb-p00.bin"
+  ],
+  "P6.glb": [
+    "v2-P6.glb-p00.bin"
+  ],
+  "P7.glb": [
+    "v2-P7.glb-p00.bin",
+    "v2-P7.glb-p01.bin",
+    "v2-P7.glb-p02.bin",
+    "v2-P7.glb-p03.bin",
+    "v2-P7.glb-p04.bin"
+  ]
+}

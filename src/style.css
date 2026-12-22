@@ -1,0 +1,234 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#app canvas {
+  display: block;
+}
+
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f0ede6;
+  font-size: 1.1rem;
+  letter-spacing: 0.05em;
+  background: #0a0a12;
+  z-index: 20;
+  transition: opacity 0.4s ease;
+}
+
+#desktop-menu {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 92vw;
+  justify-content: center;
+  z-index: 10;
+}
+
+#desktop-menu button {
+  background: rgba(10, 10, 20, 0.72);
+  color: #f0ede6;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+#desktop-menu button:hover {
+  background: rgba(60, 60, 90, 0.85);
+  transform: translateY(-1px);
+}
+
+#desktop-menu button.active {
+  background: #4dabf7;
+  color: #0a0a12;
+  border-color: transparent;
+}
+
+#desktop-hint {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #f0ede6cc;
+  font-size: 0.8rem;
+  background: rgba(10, 10, 20, 0.55);
+  padding: 6px 14px;
+  border-radius: 999px;
+  z-index: 10;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+body.pointer-locked #desktop-hint {
+  opacity: 0;
+}
+
+#crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  z-index: 10;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+body.pointer-locked #crosshair {
+  opacity: 0.85;
+}
+
+/* Touch screens and the loading overlay */
+
+#app canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#loading-overlay {
+  flex-direction: column;
+  padding: 1.5rem;
+  text-align: center;
+  z-index: 8;
+}
+
+#loading-overlay > div {
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+  max-width: 24rem;
+}
+
+#loading-overlay span {
+  color: #ccc8d0;
+  font-size: 0.95rem;
+  letter-spacing: normal;
+}
+
+#loading-overlay a,
+#loading-overlay button {
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+#loading-overlay button {
+  background: #633746;
+  border: 1px solid #995d73;
+  border-radius: 5px;
+  padding: 0.45rem 0.9rem;
+}
+
+#loading-overlay.finished {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#touch-pad,
+#touch-hint,
+body.touch-mode #desktop-hint,
+body.touch-mode #crosshair {
+  display: none;
+}
+
+body.touch-mode #touch-hint {
+  display: block;
+  position: fixed;
+  left: 50%;
+  top: max(10px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 84vw;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #13121cdd;
+  color: #f0ede6;
+  font-size: 0.75rem;
+  text-align: center;
+  pointer-events: none;
+  z-index: 9;
+}
+
+body.touch-mode #desktop-menu {
+  bottom: max(10px, env(safe-area-inset-bottom));
+  gap: 4px;
+  width: min(92vw, 42rem);
+}
+
+body.touch-mode #desktop-menu button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 9px;
+}
+
+body.touch-mode #touch-pad {
+  display: grid;
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(112px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(3, 44px) 12px 44px;
+  grid-template-rows: repeat(2, 44px);
+  gap: 4px;
+  touch-action: none;
+  z-index: 7;
+}
+
+#touch-pad button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: #fff;
+  background: #181522dc;
+  border: 1px solid #ffffff6a;
+  border-radius: 9px;
+  font-size: 1.18rem;
+  font-weight: 600;
+}
+
+#touch-pad button:active {
+  background: #476689;
+}
+
+.move-forward { grid-area: 1 / 2; }
+.move-left { grid-area: 2 / 1; }
+.move-backward { grid-area: 2 / 2; }
+.move-right { grid-area: 2 / 3; }
+.move-up { grid-area: 1 / 5; }
+.move-down { grid-area: 2 / 5; }
+
+@media (orientation: landscape) and (max-height: 620px) {
+  body.touch-mode #touch-pad {
+    bottom: calc(62px + env(safe-area-inset-bottom));
+  }
+}

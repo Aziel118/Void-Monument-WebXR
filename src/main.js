@@ -1,0 +1,308 @@
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { setupControllers, updateTeleportVisuals } from './xr/controllers.js';
+import { setupFlyControls } from './desktop/flyControls.js';
+import { SceneManager } from './scenes/sceneManager.js';
+import { updateRotators } from './behaviors/rotateSelfY.js';
+import { findPortalRoot } from './world/portal.js';
+import './style.css';
+
+const container = document.getElementById('app');
+const loadingOverlay = document.getElementById('loading-overlay');
+const loadTitle = document.getElementById('load-title');
+const loadDetail = document.getElementById('load-detail');
+const loadRetry = document.getElementById('load-retry');
+
+// Phones and tablets (including iPads, which report themselves as a Mac)
+// get the touch layout: drag-to-look, an on-screen arrow pad, bigger scene
+// buttons, and a lighter renderer.
+const isTouch =
+  matchMedia('(pointer: coarse)').matches ||
+  /iPad|iPhone|Android/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+document.body.classList.toggle('touch-mode', isTouch);
+
+function showLoading(title, detail, retry) {
+  loadTitle.textContent = title;
+  loadDetail.textContent = detail;
+  loadingOverlay.classList.remove('finished');
+  loadRetry.hidden = !retry;
+  loadRetry.onclick = retry || null;
+}
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 500);
+camera.position.set(0, 1.6, 0);
+
+// A "player rig" group lets teleport locomotion (and, on desktop, WASD fly
+// movement) move the whole player by repositioning one object - same idea
+// as moving the XR Origin in Unity's XR Interaction Toolkit. The rig itself
+// never rotates; only the camera (mouse-look) and controllers (VR) rotate,
+// which keeps position and rotation from ever fighting over the same math.
+const playerRig = new THREE.Group();
+playerRig.name = 'player-rig';
+playerRig.add(camera);
+scene.add(playerRig);
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: !isTouch, powerPreference: 'high-performance' });
+} catch (err) {
+  showLoading(
+    'This browser could not start 3D.',
+    'The interactive edition needs WebGL 2. Try opening the link in a full browser with hardware acceleration enabled.'
+  );
+  throw err;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.25 : 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.xr.enabled = true;
+container.appendChild(renderer.domElement);
+// Only offer "Enter VR" where a headset session can actually start, rather
+// than showing a dead "VR not supported" button on every phone and laptop.
+navigator.xr
+  ?.isSessionSupported?.('immersive-vr')
+  .then((supported) => {
+    if (supported) document.body.appendChild(VRButton.createButton(renderer));
+  })
+  .catch(() => {});
+
+// Modest fallback ambient - each level now drives the actual `sun` below
+// from its own real embedded Unity light, so this just keeps shadowed areas
+// from going pitch black rather than acting as the main light source.
+const hemi = new THREE.HemisphereLight(0xffffff, 0x3a3a40, 0.35);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(6, 10, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+scene.add(sun);
+scene.add(sun.target);
+
+const raycaster = new THREE.Raycaster();
+const screenCenter = new THREE.Vector2(0, 0);
+
+// What P1's eyes (and anything else that wants to) should look at: in VR,
+// the midpoint of whichever hand controllers are actually connected; on
+// desktop, a point out along the camera's current look direction rather
+// than the camera's own position - the camera barely moves just from
+// looking around with the mouse (only WASD moves it), so tracking position
+// alone would look static under mouse-look alone.
+const gazeTarget = new THREE.Vector3();
+const gazeForward = new THREE.Vector3();
+const gazeControllerPos = new THREE.Vector3();
+function updateGazeTarget(xrState) {
+  const connected = renderer.xr.isPresenting ? xrState.controllers.filter((c) => c.userData.connected) : [];
+  if (connected.length > 0) {
+    gazeTarget.set(0, 0, 0);
+    connected.forEach((c) => gazeTarget.add(c.getWorldPosition(gazeControllerPos)));
+    gazeTarget.multiplyScalar(1 / connected.length);
+  } else {
+    camera.getWorldDirection(gazeForward);
+    camera.getWorldPosition(gazeTarget);
+    gazeTarget.addScaledVector(gazeForward, 6);
+  }
+}
+
+const sceneManager = new SceneManager({ scene, playerRig });
+const xrState = setupControllers({ renderer, scene, playerRig, sceneManager });
+
+function interactAtCrosshair(point = screenCenter) {
+  raycaster.setFromCamera(point, camera);
+  const hits = raycaster.intersectObjects(sceneManager.getSelectableObjects(), true);
+  if (hits.length > 0) {
+    const root = findPortalRoot(hits[0].object);
+    if (root) sceneManager.goTo(root.userData.targetLevelId);
+  }
+}
+
+const tapPoint = new THREE.Vector2();
+const fly = setupFlyControls({
+  camera,
+  playerRig,
+  renderer,
+  onInteract: interactAtCrosshair,
+  onTouchMode: () => document.body.classList.add('touch-mode'),
+  onTouchInteract: (clientX, clientY) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    tapPoint.set(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2);
+    interactAtCrosshair(tapPoint);
+  },
+});
+
+renderer.xr.addEventListener('sessionstart', () => fly.releaseIfLocked());
+
+// Unity's directional light is defined by direction only; three.js's needs
+// position+target world points, so park the source well outside the level's
+// own content (opposite the direction it shines) and aim at the content
+// center - far enough that moving around inside the bounds barely changes
+// the angle, same as a real sun would behave.
+function applyLevelLighting({ light, bbox }, level) {
+  if (light) {
+    sun.color.copy(light.color);
+    sun.intensity = light.intensity;
+    const distance = bbox.radius * 2 + 20;
+    sun.position.copy(bbox.center).addScaledVector(light.direction, -distance);
+    sun.target.position.copy(bbox.center);
+  } else {
+    sun.color.set(0xffffff);
+    sun.intensity = 1.6;
+    sun.position.copy(bbox.center).add(new THREE.Vector3(bbox.radius, bbox.radius * 1.5, bbox.radius));
+    sun.target.position.copy(bbox.center);
+  }
+  // A level can turn its own flat lighting down (e.g. P2, which gets a real
+  // point light with distance falloff of its own instead - see
+  // p2Effects.js) so that doesn't just stack on top of an already-bright
+  // scene.
+  const scale = level?.lightScale ?? 1;
+  sun.intensity *= scale;
+  hemi.intensity = 0.35 * scale;
+  const cam = sun.shadow.camera;
+  const extent = Math.max(bbox.radius * 1.2, 5);
+  cam.left = -extent;
+  cam.right = extent;
+  cam.top = extent;
+  cam.bottom = -extent;
+  cam.near = 0.5;
+  cam.far = bbox.radius * 4 + 40;
+  cam.updateProjectionMatrix();
+}
+
+sceneManager.onLevelStart = (level) => showLoading(`Loading ${level.title}…`, 'This scene is loaded on demand.');
+sceneManager.onLevelProgress = (level, loaded) => {
+  loadDetail.textContent = `${(loaded / 1e6).toFixed(1)} MB downloaded`;
+};
+sceneManager.onLevelError = (level) =>
+  showLoading('This scene did not load.', 'Check your connection and try again, or pick another scene below.', () =>
+    sceneManager.goTo(level.id)
+  );
+sceneManager.onLevelChange = (level, spawn, lighting) => {
+  updateDesktopMenuActive(level.id);
+  if (!renderer.xr.isPresenting) {
+    const target = spawn.position.clone().addScaledVector(spawn.forward, 6);
+    fly.faceWorldPoint(target);
+  }
+  applyLevelLighting(lighting, level);
+  loadingOverlay.classList.add('finished');
+};
+
+buildDesktopMenu(sceneManager);
+buildTouchPad();
+buildCrosshair();
+
+if (import.meta.env.DEV) {
+  window.__debug = { scene, sceneManager, camera, playerRig, renderer, THREE, fly };
+}
+
+sceneManager.goTo('hub');
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const delta = clock.getDelta();
+  updateRotators(delta);
+  updateTeleportVisuals(xrState);
+  updateGazeTarget(xrState);
+  sceneManager.update(delta, raycaster, camera, gazeTarget);
+  if (!renderer.xr.isPresenting) fly.update(delta);
+  sceneManager.resolveCollisions(playerRig);
+  renderer.render(scene, camera);
+});
+
+// Size the canvas off the container's actual box rather than a one-off
+// window.innerWidth/innerHeight read: some embedded/preview browser panes
+// report a 0x0 viewport at initial script execution and only settle to
+// their real size afterwards without firing a 'resize' event.
+function resizeToContainer() {
+  const width = container.clientWidth || window.innerWidth;
+  const height = container.clientHeight || window.innerHeight;
+  if (width === 0 || height === 0) return;
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height);
+}
+
+resizeToContainer();
+window.addEventListener('resize', resizeToContainer);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(resizeToContainer).observe(container);
+}
+
+function buildDesktopMenu(manager) {
+  const menu = document.createElement('div');
+  menu.id = 'desktop-menu';
+  manager.levels.forEach((level) => {
+    const btn = document.createElement('button');
+    btn.textContent = level.title;
+    btn.dataset.levelId = level.id;
+    btn.addEventListener('click', () => manager.goTo(level.id));
+    menu.appendChild(btn);
+  });
+  document.body.appendChild(menu);
+
+  const hint = document.createElement('div');
+  hint.id = 'desktop-hint';
+  hint.textContent =
+    'Click the view to look around · WASD move · Space/Shift up-down · Left click or E to use a portal · Esc to release mouse';
+  document.body.appendChild(hint);
+
+  const touchHint = document.createElement('div');
+  touchHint.id = 'touch-hint';
+  touchHint.textContent = 'Drag to look · Arrows to move · Tap a portal or pick a scene';
+  document.body.appendChild(touchHint);
+}
+
+// On-screen movement pad for touch screens (hidden by CSS elsewhere). Each
+// button is held with pointer capture, so sliding a finger off it or a
+// cancelled touch always releases the movement again.
+function buildTouchPad() {
+  const pad = document.createElement('div');
+  pad.id = 'touch-pad';
+  pad.setAttribute('role', 'group');
+  pad.setAttribute('aria-label', 'Movement controls');
+  for (const [direction, label, symbol] of [
+    ['forward', 'Move forward', '↑'],
+    ['left', 'Move left', '←'],
+    ['backward', 'Move backward', '↓'],
+    ['right', 'Move right', '→'],
+    ['up', 'Move up', '＋'],
+    ['down', 'Move down', '−'],
+  ]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `move-${direction}`;
+    btn.setAttribute('aria-label', label);
+    btn.textContent = symbol;
+    let pointerId = null;
+    btn.addEventListener('pointerdown', (event) => {
+      if (pointerId !== null || renderer.xr.isPresenting) return;
+      pointerId = event.pointerId;
+      btn.setPointerCapture(pointerId);
+      fly.setTouchMove(direction, true);
+    });
+    const release = (event) => {
+      if (event.pointerId !== pointerId) return;
+      pointerId = null;
+      fly.setTouchMove(direction, false);
+    };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, release);
+    pad.appendChild(btn);
+  }
+  document.body.appendChild(pad);
+}
+
+function buildCrosshair() {
+  const crosshair = document.createElement('div');
+  crosshair.id = 'crosshair';
+  document.body.appendChild(crosshair);
+}
+
+function updateDesktopMenuActive(levelId) {
+  document.querySelectorAll('#desktop-menu button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.levelId === levelId);
+    btn.setAttribute('aria-pressed', String(btn.dataset.levelId === levelId));
+  });
+}

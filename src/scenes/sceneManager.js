@@ -1,0 +1,477 @@
+import * as THREE from 'three';
+import { LEVELS } from './levelConfig.js';
+import { loadLevelRoot } from './modelLoader.js';
+import { registerRotator, clearRotators } from '../behaviors/rotateSelfY.js';
+import { createPortal } from '../world/portal.js';
+import { applyEnvironment } from '../world/environment.js';
+import { applyP7Overrides, createBubbleField, setupTreeDissolve, createRain } from '../world/p7Effects.js';
+import {
+  classifyShards,
+  replaceConeShardsWithEyeballs,
+  createGroundRingTumble,
+  applyBloodSurface,
+} from '../world/p1Effects.js';
+import { createFingerThreads, createSunAtmosphere } from '../world/p2Effects.js';
+import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
+
+
+// Every exported scene carries Unity's XR Interaction Toolkit rig (XR Origin,
+// controllers, locomotion system, teleport area, event system, ...) because
+// the export-time filter only checked *scene-root* object names, while in
+// practice all of that lives nested under one "XR Interaction Setup" node.
+// Strip it out at load time instead of re-exporting.
+const RIG_NAME_PATTERNS = [
+  'xr interaction setup',
+  'xr origin',
+  'xr rig',
+  'camera offset',
+  'locomotion system',
+  'main camera',
+  'eventsystem',
+  'event system',
+  'input action manager',
+  'xr interaction manager',
+  'tunnelingvignette',
+  'teleportation environment',
+  'gaze interactor',
+  'gaze stabilized',
+  'left controller',
+  'right controller',
+  'teleport area',
+];
+
+function normalizeName(name) {
+  // GLTFLoader sanitizes node names (spaces become underscores, etc.), so
+  // compare on letters/digits only rather than the raw Unity object name.
+  return (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function isRigNode(name) {
+  const normalized = normalizeName(name);
+  return RIG_NAME_PATTERNS.some((pattern) => normalized.includes(pattern.replace(/[^a-z0-9]/g, '')));
+}
+
+// Every exported scene still carries Unity's "XR Origin (XR Rig)" transform
+// (it only gets stripped visually by pruneRigObjects, below) - and that node
+// is exactly where the scene's original author stood the player in Unity.
+// levelConfig.js used to hardcode the same guessed spawn point for every
+// level, which only lined up with each scene's real geometry by accident:
+// the actual exported content in most P-areas sits tens to a hundred-plus
+// units away from world origin (verified against each .glb's own mesh
+// bounds), so a fixed guess left the player staring at empty space with
+// only the (also fixed-position) return portal nearby - which read as "WASD
+// only moves the portal ring" even though the rig was moving correctly.
+// Reading the real transform fixes spawn position *and* facing for every
+// level in one shot, instead of hand-tuning eight magic-number spawn points.
+function findSpawnTransform(root) {
+  let originNode = null;
+  root.traverse((obj) => {
+    if (!originNode && normalizeName(obj.name).includes('xrorigin')) originNode = obj;
+  });
+  if (!originNode) return null;
+
+  originNode.updateWorldMatrix(true, false);
+  const position = originNode.getWorldPosition(new THREE.Vector3());
+
+  // Object3D.getWorldDirection() reports the node's local +Z axis in world
+  // space, which is also where this glTF export puts Unity's own "forward"
+  // (verified empirically: for every hub/P1/P4 screenshot, negating this
+  // pointed the desktop camera at the *empty* side of the spawn room, away
+  // from the actual modeled content - so, unlike THREE.Camera, do NOT negate
+  // it here).
+  const forward = originNode.getWorldDirection(new THREE.Vector3());
+
+  return { position, forward };
+}
+
+// Every exported scene carries its own real Unity "Directional Light" - the
+// .glb embeds it via the KHR_lights_punctual extension (color + intensity +
+// direction), which GLTFLoader turns into a real THREE.DirectionalLight -
+// but until now nothing read it: the app lit every level with one identical
+// hardcoded white sun, so P3's actual warm/dim lighting (or any other
+// level's) was masked by a generic light pointing the wrong way. Pull the
+// real light's data out and remove the light node itself (leaving one
+// caller-managed sun to drive, rather than double-lighting the scene with
+// both the real light and the fixed global one).
+function extractPrimaryLight(root) {
+  let light = null;
+  root.traverse((obj) => {
+    if (!light && obj.isDirectionalLight) light = obj;
+  });
+  if (!light) return null;
+
+  root.updateMatrixWorld(true);
+  const position = light.getWorldPosition(new THREE.Vector3());
+  const targetPosition = light.target
+    ? light.target.getWorldPosition(new THREE.Vector3())
+    : position.clone().add(new THREE.Vector3(0, -1, 0));
+  const direction = targetPosition.sub(position);
+  if (direction.lengthSq() < 1e-8) direction.set(0, -1, 0);
+  direction.normalize();
+
+  const color = light.color.clone();
+  const intensity = light.intensity;
+
+  light.parent && light.parent.remove(light);
+  if (light.target && light.target.parent) light.target.parent.remove(light.target);
+
+  return { direction, color, intensity };
+}
+
+function pruneRigObjects(root) {
+  const toRemove = [];
+  const visit = (object) => {
+    if (isRigNode(object.name)) {
+      toRemove.push(object);
+      return; // whole subtree goes with it, no need to descend further
+    }
+    [...object.children].forEach(visit);
+  };
+  [...root.children].forEach(visit);
+  toRemove.forEach((obj) => obj.parent && obj.parent.remove(obj));
+}
+
+// In the hub scene, 7 crystal props named exactly "p1".."p7" are scattered
+// around the static jade monument ("VR monument") - each one individually
+// spins in the original Unity scene (RotateSelfY.cs on each crystal), not
+// the monument itself and not the whole scene.
+const CRYSTAL_NAME = /^p[1-7]$/i;
+
+function findCrystalNodes(root) {
+  const found = [];
+  root.traverse((obj) => {
+    if (CRYSTAL_NAME.test(obj.name)) found.push(obj);
+  });
+  return found;
+}
+
+// The real Unity-authored return-trigger object for each non-hub, non-P7
+// level - traced (per scene) via its actual SceneSwitcher.SwitchScene event
+// wiring back to the exact GameObject that fires it, not a guessed offset
+// from spawn:
+//   p1 - the small red platonic-solid ball the artist explicitly named
+//        "center" (the visual focal point of the crystal field); the actual
+//        SwitchScene collider is a separate, unrelated tiny Default-Material
+//        placeholder cube nearby with no visual role of its own, so that one
+//        is just hidden rather than used as the marker's position
+//   p2 - the node literally named "太阳" (the golden sun prop)
+//   p3 - the one light-grey rock among the rock cluster (Material.003)
+//   p4 - the game-controller prop ("Controller.001_Controller_0")
+//   p5 - an empty, mesh-less transform (genuinely invisible in-world)
+//   p6 - the "MasterKey" prop
+// p1/p4/p5/p6 use the sanitized names GLTFLoader produces (spaces/dots
+// stripped), not the raw Unity object names.
+const RETURN_TRIGGER_RULES = {
+  p1: {
+    match: (o) => o.isMesh && o.name === 'center',
+    hideMatch: (o) => o.isMesh && o.name === '立方体_317',
+    radius: 0.3,
+  },
+  p2: { match: (o) => o.name === '太阳', radius: 0.6 },
+  p3: { match: (o) => o.name === 'Aset_rock_rough_S_ue2kefzfa_LOD2', radius: 2.0 },
+  p4: { match: (o) => o.name === 'Controller001_Controller_0', radius: 1.3 },
+  p5: { match: (o) => o.name === 'Cube' && !o.isMesh, radius: 0.5 },
+  p6: { match: (o) => o.name === 'MasterKey', radius: 1.0 },
+};
+
+function findReturnTrigger(levelId, root) {
+  const rule = RETURN_TRIGGER_RULES[levelId];
+  if (!rule) return null;
+  let found = null;
+  let toHide = null;
+  root.traverse((obj) => {
+    if (!found && rule.match(obj)) found = obj;
+    if (!toHide && rule.hideMatch && rule.hideMatch(obj)) toHide = obj;
+  });
+  if (!found) return null;
+  if (toHide) toHide.visible = false;
+  return { position: found.getWorldPosition(new THREE.Vector3()), radius: rule.radius };
+}
+
+export class SceneManager {
+  constructor({ scene, playerRig }) {
+    this.scene = scene;
+    this.playerRig = playerRig;
+    this.levels = LEVELS;
+    this.current = null;
+
+    this.content = new THREE.Group();
+    this.content.name = 'level-content';
+    scene.add(this.content);
+
+    this.portals = new THREE.Group();
+    this.portals.name = 'portals';
+    scene.add(this.portals);
+
+    this._loadToken = 0;
+    this.onLevelChange = null; // optional callback(level, spawn, lighting)
+    // Optional loading callbacks for the overlay: onLevelStart(level),
+    // onLevelProgress(level, bytesLoaded), onLevelError(level, error).
+    this.onLevelStart = null;
+    this.onLevelProgress = null;
+    this.onLevelError = null;
+    this._activeEffects = []; // per-level effect controllers (fog, tree dissolve, ...) needing per-frame updates
+  }
+
+  getLevel(id) {
+    return this.levels.find((l) => l.id === id);
+  }
+
+  async goTo(id) {
+    const level = this.getLevel(id);
+    if (!level) return;
+    const token = ++this._loadToken;
+    this.onLevelStart?.(level);
+
+    // The current level stays on screen while the next one downloads; it is
+    // only cleared once the new one is ready, and kept if the download fails.
+    let root;
+    try {
+      root = await loadLevelRoot(level.glb, (loaded) => {
+        if (token === this._loadToken) this.onLevelProgress?.(level, loaded);
+      });
+    } catch (err) {
+      console.error(`[SceneManager] Failed to load ${level.glb}`, err);
+      if (token === this._loadToken) this.onLevelError?.(level, err);
+      return;
+    }
+    if (token !== this._loadToken) return; // a newer navigation superseded this one
+
+    this._clear();
+
+    const spawnTransform = findSpawnTransform(root);
+
+    if (level.id === 'p1') {
+      // Scale the whole level up around the player's own spawn point (not
+      // world origin) so the player's standing position doesn't move, but
+      // everything else grows and recedes proportionally to its distance
+      // from them - the "everything here is just bigger than you" read the
+      // space is going for, rather than a uniform origin-centered blow-up
+      // that would also drag the player's start point off to one side.
+      const GIANT_SCALE = 1.5;
+      const pivot = spawnTransform ? spawnTransform.position : new THREE.Vector3();
+      root.scale.setScalar(GIANT_SCALE);
+      root.position.copy(pivot).multiplyScalar(1 - GIANT_SCALE);
+      root.updateMatrixWorld(true);
+    }
+
+    pruneRigObjects(root);
+
+    root.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+    this.content.add(root);
+
+    const primaryLight = extractPrimaryLight(root);
+    const bbox = new THREE.Box3().setFromObject(root);
+    const bboxInfo = bbox.isEmpty()
+      ? { center: spawnTransform ? spawnTransform.position.clone() : new THREE.Vector3(), radius: 20 }
+      : { center: bbox.getCenter(new THREE.Vector3()), radius: bbox.getSize(new THREE.Vector3()).length() / 2 };
+
+    const spawn = spawnTransform || {
+      position: new THREE.Vector3(level.spawn[0], level.spawn[1], level.spawn[2]),
+      forward: new THREE.Vector3(0, 0, -1),
+    };
+    if (!spawnTransform) {
+      console.warn(`[SceneManager] No "XR Origin" node found in ${level.glb}, falling back to configured spawn.`);
+    }
+
+    let returnPortalOverride = null;
+    if (level.id === 'p7') {
+      const { volumeMeshes, groundY, returnMarkerPosition } = applyP7Overrides(root, spawn.position);
+      if (returnMarkerPosition) {
+        returnPortalOverride = { position: returnMarkerPosition, color: 0x39ff8a, emissiveIntensity: 0.9, opacity: 0.28 };
+      }
+      const bubbles = createBubbleField(volumeMeshes, groundY);
+      if (bubbles) {
+        this.content.add(bubbles.object3D);
+        this._activeEffects.push(bubbles);
+      }
+      const dissolve = setupTreeDissolve(root);
+      if (dissolve) {
+        this.content.add(dissolve.object3D);
+        this._activeEffects.push(dissolve);
+      }
+      const rain = createRain();
+      this.content.add(rain.object3D);
+      this._activeEffects.push(rain);
+    } else if (!level.isHub) {
+      const trigger = findReturnTrigger(level.id, root);
+      if (trigger) {
+        returnPortalOverride = {
+          position: trigger.position,
+          color: level.color,
+          radius: trigger.radius,
+          emissiveIntensity: 0.5,
+          opacity: 0.3,
+        };
+      }
+      if (level.id === 'p1') {
+        const classified = classifyShards(root);
+        const eyeballs = replaceConeShardsWithEyeballs(root, classified);
+        if (eyeballs) {
+          this.content.add(eyeballs.object3D);
+          this._activeEffects.push(eyeballs);
+        }
+        const tumble = createGroundRingTumble(root, classified);
+        if (tumble) this._activeEffects.push(tumble);
+        const blood = applyBloodSurface(root);
+        if (blood) {
+          this.content.add(blood.object3D);
+          this._activeEffects.push(blood);
+        }
+      }
+      if (level.id === 'p2') {
+        const threads = createFingerThreads(root);
+        if (threads) this.content.add(threads);
+
+        let sun = null;
+        root.traverse((obj) => {
+          if (!sun && obj.name === '太阳') sun = obj.getWorldPosition(new THREE.Vector3());
+        });
+        if (sun) {
+          const atmosphere = createSunAtmosphere(sun);
+          this.content.add(atmosphere.object3D);
+          this._activeEffects.push(atmosphere);
+        }
+      }
+      if (level.id === 'p3') {
+        // The visible sky (cube map) was fine as-is; it's the separate HDR
+        // used for image-based lighting/reflections (a bright clear-sky HDR)
+        // that was overexposing every material's specular response. Turning
+        // that down per-material, rather than dimming the HDR texture
+        // itself, leaves the actual sky/background untouched.
+        root.traverse((obj) => {
+          if (obj.isMesh && obj.material && 'envMapIntensity' in obj.material) {
+            obj.material.envMapIntensity = 0.35;
+          }
+        });
+
+        const stars = createStarDome();
+        this.content.add(stars.object3D);
+        this._activeEffects.push(stars);
+
+        const collision = createTerrainCollision(root);
+        if (collision) this._activeEffects.push(collision);
+      }
+    }
+
+    // Warm, hazy fog for P2's dusty backlit mood. Darker than the sky's own
+    // bright tan, on purpose - distant things fade toward this color, and a
+    // bright fog color would have just washed everything out instead of
+    // letting it fall into shadow the way the point light near the sun
+    // (p2Effects.js) is meant to contrast against. Explicitly reset to null
+    // for every other level (rather than only ever setting it) so it can't
+    // leak into a scene that never asked for it.
+    this.scene.fog = level.id === 'p2' ? new THREE.FogExp2(0x241506, 0.022) : null;
+
+    const crystalPositions = new Map();
+    if (level.isHub) {
+      const crystals = findCrystalNodes(root);
+      if (crystals.length > 0) {
+        crystals.forEach((crystal) => {
+          registerRotator(crystal, { speed: 25, clockwise: true });
+          crystalPositions.set(crystal.name.toLowerCase(), crystal.getWorldPosition(new THREE.Vector3()));
+        });
+      } else {
+        console.warn('[SceneManager] No p1..p7 crystal nodes found in hub scene, skipping rotation.');
+      }
+    }
+
+    this.playerRig.position.copy(spawn.position);
+    this.playerRig.rotation.set(0, 0, 0);
+
+    await applyEnvironment(this.scene, level);
+    if (token !== this._loadToken) return;
+
+    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride);
+    this.current = level.id;
+    if (this.onLevelChange) this.onLevelChange(level, spawn, { light: primaryLight, bbox: bboxInfo });
+  }
+
+  _clear() {
+    clearRotators();
+    this._activeEffects.forEach((effect) => effect.dispose && effect.dispose());
+    this._activeEffects = [];
+    while (this.content.children.length) this.content.remove(this.content.children[0]);
+    while (this.portals.children.length) this.portals.remove(this.portals.children[0]);
+  }
+
+  // Per-frame hook for level effects that need it (fog drift, tree-dissolve
+  // crosshair raycasting, P1's eyes watching the player via gazeTarget...)
+  // - a no-op on levels without any.
+  update(delta, raycaster, camera, gazeTarget) {
+    this._activeEffects.forEach((effect) => effect.update(delta, raycaster, camera, gazeTarget));
+  }
+
+  // Second per-frame hook, called *after* movement has been applied: lets a
+  // level's effects (e.g. P7's climbable bubbles/floor) clamp the player
+  // rig's height so it can't sink through them. There's no general physics
+  // engine here, so this is deliberately just a "rest on the highest
+  // surface under your feet" correction, not full collision.
+  resolveCollisions(playerRig) {
+    this._activeEffects.forEach((effect) => effect.resolveCollision && effect.resolveCollision(playerRig));
+  }
+
+  // Portals used to sit at hardcoded world coordinates on the assumption
+  // that every scene's content was exported near world origin - not true
+  // (see findSpawnTransform above), so they're now placed relative to the
+  // level's real spawn point instead. In the hub specifically, each P-area
+  // already has its own real entrance in Unity - the matching "p1".."p7"
+  // crystal prop (Ruby for P1, Orange Citrine for P2, ...) - so the portal
+  // marker wraps that crystal in place instead of laying portals out on a
+  // synthetic circle.
+  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null) {
+    const eyeHeight = spawn.position.y + 1.2;
+    if (level.isHub) {
+      const others = this.levels.filter((l) => !l.isHub);
+      const radius = 4.5;
+      others.forEach((target, i) => {
+        const crystalPos = crystalPositions.get(target.id);
+        let x, y, z;
+        if (crystalPos) {
+          ({ x, y, z } = crystalPos);
+        } else {
+          const angle = (i / others.length) * Math.PI * 2;
+          x = spawn.position.x + Math.sin(angle) * radius;
+          y = eyeHeight;
+          z = spawn.position.z - Math.cos(angle) * radius;
+        }
+        const portal = createPortal(target.title, target.color, 0.4);
+        portal.position.set(x, y, z);
+        portal.lookAt(new THREE.Vector3(spawn.position.x, y, spawn.position.z));
+        portal.userData.targetLevelId = target.id;
+        this.portals.add(portal);
+      });
+    } else {
+      const hub = this.getLevel('hub');
+      let portal;
+      if (returnPortalOverride) {
+        // The level has its own real Unity-authored return marker - use its
+        // exact position, sized to the real trigger object, instead of
+        // guessing an offset from spawn.
+        const { position, color, radius, emissiveIntensity, opacity } = returnPortalOverride;
+        portal = createPortal(`Back to ${hub.title}`, color ?? hub.color, radius ?? 0.5, { emissiveIntensity, opacity });
+        portal.position.copy(position);
+      } else {
+        const flatForward = new THREE.Vector3(spawn.forward.x, 0, spawn.forward.z);
+        if (flatForward.lengthSq() < 1e-6) flatForward.set(0, 0, -1);
+        flatForward.normalize();
+
+        portal = createPortal(`Back to ${hub.title}`, hub.color);
+        portal.position.copy(spawn.position).addScaledVector(flatForward, 2.5);
+        portal.position.y = eyeHeight;
+      }
+      portal.lookAt(spawn.position.x, eyeHeight, spawn.position.z);
+      portal.userData.targetLevelId = 'hub';
+      this.portals.add(portal);
+    }
+  }
+
+  getSelectableObjects() {
+    return this.portals.children;
+  }
+}
