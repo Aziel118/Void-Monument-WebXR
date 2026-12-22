@@ -1,4 +1,8 @@
 name: Publish Void Monument WebXR
+# The site is the homepage (index.html and gallery images on this branch)
+# plus the WebXR space, built from the xr-source branch. A push to either
+# branch publishes it; xr-source starts this workflow through its own
+# publish-site.yml.
 on:
   workflow_dispatch:
   push:
@@ -18,51 +22,69 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Download versioned website bundles
+      - name: Read the WebXR source
+        uses: actions/checkout@v4
+        with:
+          ref: xr-source
+          path: xr
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: xr/package-lock.json
+      - name: Build the WebXR space
+        working-directory: xr
+        run: |
+          npm ci
+          npx vite build
+      - name: Download the packed models
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p bundles patch
-          gh release download pages-build-1 --repo "$GITHUB_REPOSITORY" --pattern 'void-pages-*.zip' --dir bundles
-          gh release download pages-touch-2 --repo "$GITHUB_REPOSITORY" --pattern 'void-touch-*.zip' --dir patch
+          mkdir -p bundles/build bundles/touch bundles/models
+          gh release download pages-build-1 --repo "$GITHUB_REPOSITORY" --pattern 'void-pages-*.zip' --dir bundles/build
+          gh release download pages-touch-2 --repo "$GITHUB_REPOSITORY" --pattern 'void-touch-*.zip' --dir bundles/touch
+          # Models packed later with `npm run pack-models` live in models-* releases.
+          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName | select(startswith("models-"))'); do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.bin' --dir bundles/models --clobber
+          done
       - name: Assemble and validate the website
         run: |
           python3 - <<'PY'
+          import json, shutil
           from pathlib import Path
           from zipfile import ZipFile
           out = Path('site')
-          out.mkdir()
-          def extract(folder, prefix, expected_bundles, expected_files, replace=()):
-              files = sorted(Path(folder).glob(prefix + '*.zip'))
-              assert len(files) == expected_bundles
-              seen = set()
-              for filename in files:
-                  with ZipFile(filename) as archive:
+          models = out / 'models'
+          shutil.copytree('xr/dist', out)
+          (out / 'index.html').rename(out / 'webxr.html')
+          models.mkdir(exist_ok=True)
+          parts = json.loads(Path('xr/src/scenes/modelParts.json').read_text())
+          wanted = {name for names in parts.values() for name in names}
+          found = set()
+          for folder in ('bundles/build', 'bundles/touch'):
+              for bundle in sorted(Path(folder).glob('*.zip')):
+                  with ZipFile(bundle) as archive:
                       for entry in archive.infolist():
-                          name = entry.filename
-                          assert name not in {'.', '..'} and name == Path(name).name and not entry.is_dir() and name not in seen
-                          target = out / name
-                          assert not target.exists() or name in replace
-                          seen.add(name)
-                          target.write_bytes(archive.read(entry))
-              assert len(seen) == expected_files
-              return seen
-          extract('bundles', 'void-pages-', 5, 50)
-          patch = extract('patch', 'void-touch-', 4, 25, ('index.html', 'webxr.html'))
-          for model in ('MainArtifact', 'P1', 'P2', 'P3', 'P5', 'P6', 'P7'):
-              assert any(name.startswith('v2-' + model + '.glb') for name in patch)
-              for old in out.glob(model + '.glb.part*.bin'):
-                  old.unlink()
-          for old in out.glob('experience-*'):
-              if old.name not in patch:
-                  old.unlink()
-          assert {'index.html','webxr.html','.nojekyll'} <= {p.name for p in out.iterdir()}
+                          if entry.filename in wanted and entry.filename == Path(entry.filename).name:
+                              (models / entry.filename).write_bytes(archive.read(entry))
+                              found.add(entry.filename)
+          for part in Path('bundles/models').glob('*.bin'):
+              if part.name in wanted:
+                  shutil.copy(part, models / part.name)
+                  found.add(part.name)
+          missing = sorted(wanted - found)
+          assert not missing, f'Model parts not found in any release: {missing}'
+          (out / '.nojekyll').write_text('')
+          print(f'{len(found)} model parts, {sum(p.stat().st_size for p in models.iterdir()) / 1e6:.0f} MB')
           PY
       - name: Include the current homepage and gallery
         run: |
           cp index.html gallery-*.webp site/
           test -s site/gallery-spatial-map.webp
           test -s site/webxr.html
+          ls site
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
