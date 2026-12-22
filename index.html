@@ -490,6 +490,52 @@ nav a{font-weight:500}
 .has-lens .vm-lens{display:block}
 @media(prefers-contrast:more),(prefers-reduced-transparency:reduce){.reading-strip::after,.vm-lens{display:none!important}}
 @media(prefers-contrast:more),(prefers-reduced-transparency:reduce){.reading-strip::before{display:none}}
+
+/* Dark system theme: the night version of the artwork behind a smoked glass sheet,
+   the title and cord in a brighter rose so they still carry on the dark. */
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;--paper:#121014;--ink:#ece6e8;--muted:#c3bcbf;--rule:#3a3438;--soft:#1e1a1d;--accent:#e2a6b5;--rose:#3a1f27;--rose-hover:#4a2832;--rose-edge:#8a5363;--teal:#8cc4c4}
+ body::before{background:linear-gradient(180deg,rgba(10,8,12,.08),rgba(10,8,12,.22) 62%,rgba(10,8,12,.19)),url("./gallery-overview-artwork-dark.webp") center 50% / cover no-repeat}
+ .reading-strip{background:#121014}
+ .hero.stage h1{color:#9e2f42;text-shadow:.015em .102em .038em rgb(0 0 0 / .55),0 0 .6rem rgb(199 90 108 / .14)}
+ .hero.stage .hero-question{color:#d99aaa}
+ .reading-strip strong.vm-caught{color:#b84a5d}
+ .exhibition-thread :is(.t-shadow,.t-shadow2) path{stroke:#000}
+ .exhibition-thread :is(.t-nap,.t-base,.t-under,.t-under2) path{stroke:#9e2f42}
+ .exhibition-thread .t-fleck path{stroke:#b85566}
+ .exhibition-thread .t-pile path{stroke:#5c1621}
+ .vm-spot{background:radial-gradient(circle,rgba(255,240,244,.13),rgba(255,240,244,.05) 38%,rgba(255,240,244,0) 68%)}
+ .reading-strip::before{
+  background:
+   linear-gradient(90deg,rgb(255 255 255 / calc(.16 + var(--refract,0) * .12)) 0,rgb(255 255 255 / 0) 9px,rgb(255 255 255 / 0) calc(100% - 9px),rgb(255 255 255 / calc(.13 + var(--refract,0) * .12)) 100%),
+   linear-gradient(90deg,rgb(199 90 108 / calc(.04 + var(--refract,0) * .06)) 0,rgb(199 90 108 / 0) 3.5rem,rgb(140 196 196 / 0) calc(100% - 3.5rem),rgb(140 196 196 / calc(.03 + var(--refract,0) * .06)) 100%),
+   linear-gradient(112deg,rgb(255 255 255 / 0) calc(var(--sheen,30%) - 22%),rgb(255 255 255 / .04) calc(var(--sheen,30%) - 6%),rgb(255 255 255 / .1) var(--sheen,30%),rgb(255 255 255 / .03) calc(var(--sheen,30%) + 7%),rgb(255 255 255 / 0) calc(var(--sheen,30%) + 20%)),
+   radial-gradient(60rem 26rem at var(--glow-x,70%) 18%,rgb(255 236 240 / .05),rgb(255 255 255 / 0) 70%);
+  background-attachment:scroll,scroll,fixed,fixed;
+ }
+ .reading-strip::after{opacity:.07}
+ .map-frame img,.gallery .photo img{filter:brightness(.9)}
+}
+@media(prefers-color-scheme:dark) and (max-width:600px){
+ body::before{background:linear-gradient(180deg,rgba(10,8,12,.04),rgba(10,8,12,.16)),url("./gallery-overview-artwork-dark.webp") 62% 48% / cover no-repeat}
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ @media(prefers-color-scheme:dark){
+  .reading-strip{
+   background:linear-gradient(90deg,rgb(16 14 18 / .2),rgb(16 14 18 / .5) 9%,rgb(16 14 18 / .64) 22%,rgb(16 14 18 / .66) 50%,rgb(16 14 18 / .64) 78%,rgb(16 14 18 / .5) 91%,rgb(16 14 18 / .2));
+   -webkit-backdrop-filter:blur(13px) saturate(130%) contrast(.85) brightness(.9);
+   backdrop-filter:blur(13px) saturate(130%) contrast(.85) brightness(.9);
+   box-shadow:inset 1px 0 rgb(255 255 255 / .22),inset 2px 0 rgb(255 255 255 / .07),inset -1px 0 rgb(255 255 255 / .18),inset -2px 0 rgb(0 0 0 / .3),
+    0 0 0 .5px rgb(0 0 0 / .4),0 0 28px rgb(0 0 0 / .35),0 0 70px rgb(0 0 0 / .25);
+  }
+ }
+ @media(prefers-color-scheme:dark) and (max-width:600px){
+  .reading-strip{background:linear-gradient(90deg,rgb(16 14 18 / .34),rgb(16 14 18 / .66) 12%,rgb(16 14 18 / .7) 50%,rgb(16 14 18 / .66) 88%,rgb(16 14 18 / .34))}
+ }
+ @media(prefers-color-scheme:dark) and ((prefers-contrast:more) or (prefers-reduced-transparency:reduce)){
+  .reading-strip{background:#121014;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+ }
+}
 </style>
 </head>
 <body>
@@ -952,7 +998,9 @@ if(backThread&&glassSheet&&threadSections.every(Boolean)){
  const lens=document.createElement('canvas');lens.className='vm-lens';lens.setAttribute('aria-hidden','true');
  document.body.insertBefore(lens,document.body.firstChild);
  const lctx=lens.getContext('2d');
- const img=new Image();img.src='./gallery-overview-artwork.webp';
+ const isDark=()=>mq('(prefers-color-scheme: dark)');
+ const artFor=()=>isDark()?'./gallery-overview-artwork-dark.webp':'./gallery-overview-artwork.webp';
+ const img=new Image();img.src=artFor();
  function noiseField(seed,cell){
   let st=seed>>>0;const rnd=()=>{st=(st*1664525+1013904223)>>>0;return st/4294967296};
   const N=256,lat=new Float32Array(N*N);for(let i=0;i<lat.length;i++)lat[i]=rnd();
@@ -973,8 +1021,9 @@ if(backThread&&glassSheet&&threadSections.every(Boolean)){
   const iw=img.naturalWidth,ih=img.naturalHeight,s2=Math.max(SW/iw,SH/ih),dw=iw*s2,dh=ih*s2,px=mobile?.62:.5,py=mobile?.48:.5;
   sx.drawImage(img,(SW-dw)*px,(SH-dh)*py,dw,dh);
   const gr=sx.createLinearGradient(0,0,0,SH);
-  if(mobile){gr.addColorStop(0,'rgba(255,255,255,.04)');gr.addColorStop(1,'rgba(255,255,255,.16)')}
-  else{gr.addColorStop(0,'rgba(255,255,255,.08)');gr.addColorStop(.62,'rgba(255,255,255,.22)');gr.addColorStop(1,'rgba(255,255,255,.19)')}
+  const tint=isDark()?'10,8,12':'255,255,255';
+  if(mobile){gr.addColorStop(0,`rgba(${tint},.04)`);gr.addColorStop(1,`rgba(${tint},.16)`)}
+  else{gr.addColorStop(0,`rgba(${tint},.08)`);gr.addColorStop(.62,`rgba(${tint},.22)`);gr.addColorStop(1,`rgba(${tint},.19)`)}
   sx.fillStyle=gr;sx.fillRect(0,0,SW,SH);
   let src;try{src=new Uint32Array(sx.getImageData(0,0,SW,SH).data.buffer)}catch(e){return false}
   const nx1=noiseField(11,90*k),ny1=noiseField(23,110*k),nx2=noiseField(37,34*k),ny2=noiseField(41,40*k);
@@ -1015,6 +1064,8 @@ if(backThread&&glassSheet&&threadSections.every(Boolean)){
   window.addEventListener('resize',rebuild,{passive:true});
   document.fonts?.ready.then(rebuild);
   if('ResizeObserver' in window)new ResizeObserver(rebuild).observe(glassSheet);
+  /* the system switches between light and dark: refract the other artwork */
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{img.src=artFor();img.decode().then(rebuild).catch(()=>{})});
  }).catch(()=>{});
 })();
 (function glassPointer(){
