@@ -384,3 +384,59 @@ body.touch-mode #touch-pad {
 .move-up { grid-area: 1 / 5; }
 .move-down { grid-area: 2 / 5; }
 
+
+/* Arriving from the opening page (browsers with cross-page view transitions):
+   its title travels into this title while the page frosts away. Leaving by
+   "Back to project" or the back button crossfades the same way. */
+@view-transition {
+  navigation: auto;
+}
+#load-title {
+  view-transition-name: vm-title;
+}
+::view-transition-group(vm-title) {
+  animation-duration: 0.62s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+::view-transition-old(root) {
+  animation: vt-frost-out 0.4s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+::view-transition-new(root) {
+  animation: vt-reveal 0.4s cubic-bezier(0.23, 1, 0.32, 1) 0.06s both;
+}
+@keyframes vt-frost-out {
+  to { opacity: 0; filter: blur(14px); }
+}
+@keyframes vt-reveal {
+  from { opacity: 0; }
+}
+
+/* Going through a portal: a breath of frost while the view pushes forward,
+   then it opens out onto the next scene. */
+#portal-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  background: rgb(255 255 255 / 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: opacity 0.45s cubic-bezier(0.23, 1, 0.32, 1);
+}
+#portal-veil.on {
+  opacity: 1;
+  transition: opacity 0.17s cubic-bezier(0.55, 0, 1, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  #portal-veil { background: rgb(16 14 18 / 0.55); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  #portal-veil { display: none; }
+}

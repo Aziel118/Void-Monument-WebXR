@@ -143,7 +143,7 @@ function interactAtCrosshair(point = screenCenter) {
   const hits = raycaster.intersectObjects(sceneManager.getSelectableObjects(), true);
   if (hits.length > 0) {
     const root = findPortalRoot(hits[0].object);
-    if (root) sceneManager.goTo(root.userData.targetLevelId);
+    if (root) travelTo(root.userData.targetLevelId);
   }
 }
 
@@ -218,6 +218,7 @@ sceneManager.onLevelProgress = (level, loaded, total) => {
 // A failed load leaves the previous scene in place underneath, so besides
 // trying again the visitor can simply go back to where they were.
 sceneManager.onLevelError = (level) => {
+  arrive(false);
   loadingCord.fail();
   showLoading(
     'This scene did not load.',
@@ -228,6 +229,7 @@ sceneManager.onLevelError = (level) => {
 };
 sceneManager.onLevelChange = (level, spawn, lighting) => {
   returnButton.hidden = level.isHub;
+  arrive();
   if (!renderer.xr.isPresenting) {
     const target = spawn.position.clone().addScaledVector(spawn.forward, 6);
     fly.faceWorldPoint(target);
@@ -247,6 +249,60 @@ sceneManager.onLevelChange = (level, spawn, lighting) => {
   });
 };
 
+// Going through a portal on a screen (not in the headset, where the view
+// belongs to the visitor's own head): the view pushes forward into a breath
+// of frost, the scene changes behind it, and the view opens out onto the
+// next one. For a scene that still has to download, the loading screen
+// takes over from the frost.
+const BASE_FOV = camera.fov;
+const portalVeil = document.createElement('div');
+portalVeil.id = 'portal-veil';
+portalVeil.setAttribute('aria-hidden', 'true');
+document.body.appendChild(portalVeil);
+let fovTween = null;
+let travelling = false;
+const easeIn = (t) => t * t * t;
+const easeOut = (t) => 1 - (1 - t) ** 3;
+
+function tweenFov(to, duration, ease) {
+  fovTween = { from: camera.fov, to, start: performance.now(), duration, ease };
+}
+
+function stepFov(now) {
+  if (!fovTween || renderer.xr.isPresenting) return;
+  const t = Math.min((now - fovTween.start) / fovTween.duration, 1);
+  camera.fov = fovTween.from + (fovTween.to - fovTween.from) * fovTween.ease(t);
+  camera.updateProjectionMatrix();
+  if (t >= 1) fovTween = null;
+}
+
+function travelTo(id) {
+  if (renderer.xr.isPresenting || reducedMotion || id === sceneManager.current) {
+    sceneManager.goTo(id);
+    return;
+  }
+  if (travelling) return;
+  travelling = true;
+  portalVeil.classList.add('on');
+  tweenFov(BASE_FOV - 12, 170, easeIn);
+  setTimeout(() => sceneManager.goTo(id), 170);
+}
+
+function arrive(opened = true) {
+  if (!travelling) return;
+  travelling = false;
+  portalVeil.classList.remove('on');
+  if (opened) {
+    camera.fov = BASE_FOV + 10;
+    camera.updateProjectionMatrix();
+    tweenFov(BASE_FOV, 560, easeOut);
+  } else {
+    fovTween = null;
+    camera.fov = BASE_FOV;
+    camera.updateProjectionMatrix();
+  }
+}
+
 const returnButton = buildReturnButton(sceneManager);
 buildHints();
 buildTouchPad();
@@ -261,6 +317,7 @@ sceneManager.goTo('hub');
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const delta = clock.getDelta();
+  stepFov(performance.now());
   updateRotators(delta);
   updateTeleportVisuals(xrState);
   updateGazeTarget(xrState);
@@ -300,7 +357,7 @@ function buildReturnButton(manager) {
   btn.id = 'return-hub';
   btn.textContent = `Back to ${hub.title}`;
   btn.hidden = true;
-  btn.addEventListener('click', () => manager.goTo(hub.id));
+  btn.addEventListener('click', () => travelTo(hub.id));
   document.body.appendChild(btn);
   return btn;
 }
