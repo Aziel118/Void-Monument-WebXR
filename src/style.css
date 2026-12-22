@@ -278,8 +278,8 @@ body.loading :is(#desktop-hint, #touch-hint, #return-hub, #touch-pad, #crosshair
     background: rgb(16 14 18 / 0);
   }
   #load-title {
-    color: #c75a6c;
-    text-shadow: 0.015em 0.102em 0.038em rgb(0 0 0 / 0.55), 0 0 0.6rem rgb(199 90 108 / 0.18);
+    color: #9e2f42;
+    text-shadow: 0.015em 0.102em 0.038em rgb(0 0 0 / 0.55), 0 0 0.6rem rgb(199 90 108 / 0.14);
   }
   #load-detail {
     color: #b9b2b5;
@@ -297,9 +297,9 @@ body.loading :is(#desktop-hint, #touch-hint, #return-hub, #touch-pad, #crosshair
   }
   .loading-cord .lc-shadow2,
   .loading-cord .lc-shadow { stroke: #000; }
-  .loading-cord .lc-nap { stroke: #a3384a; }
-  .loading-cord .lc-base { stroke: #a3384a; }
-  .loading-cord .lc-fleck { stroke: #c46b78; }
+  .loading-cord .lc-nap { stroke: #9e2f42; }
+  .loading-cord .lc-base { stroke: #9e2f42; }
+  .loading-cord .lc-fleck { stroke: #b85566; }
   .loading-cord .lc-pile { stroke: #5c1621; }
 }
 
