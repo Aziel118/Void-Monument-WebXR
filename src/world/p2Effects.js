@@ -1,6 +1,45 @@
 import * as THREE from 'three';
 
 const HAND_NAME = /^Genesis8Male/;
+const MOUNTAIN_NAME = 'ppppppppppppppppppppppppp_1_3';
+
+// An invisible wall around the central peak (the one right in front of the
+// sun), so the player can look at it but not walk up to it. It's an ellipse
+// matching the mountain's own footprint plus a margin, read from the mesh's
+// real bounds; anything that ends up inside is pushed straight back out to
+// the ellipse's edge, so walking into it slides along it rather than
+// stopping dead.
+export function createMountainBarrier(root, margin = 1.5) {
+  root.updateMatrixWorld(true);
+  let mountain = null;
+  root.traverse((obj) => {
+    if (!mountain && obj.isMesh && obj.name === MOUNTAIN_NAME) mountain = obj;
+  });
+  if (!mountain) return null;
+
+  const box = new THREE.Box3().setFromObject(mountain);
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  const rx = (box.max.x - box.min.x) / 2 + margin;
+  const rz = (box.max.z - box.min.z) / 2 + margin;
+
+  return {
+    update() {},
+    resolveCollision(playerRig) {
+      const nx = (playerRig.position.x - cx) / rx;
+      const nz = (playerRig.position.z - cz) / rz;
+      const r = Math.hypot(nx, nz);
+      if (r >= 1) return;
+      if (r < 1e-6) {
+        playerRig.position.z = cz + rz;
+        return;
+      }
+      playerRig.position.x = cx + (nx / r) * rx;
+      playerRig.position.z = cz + (nz / r) * rz;
+    },
+  };
+}
+
 // The real topmost vertex of a mesh, in world space - not its bounding
 // box's max corner, which combines the independently-maximized X/Y/Z axes
 // into a point that usually isn't actually on the surface at all. These

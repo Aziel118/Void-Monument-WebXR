@@ -11,7 +11,7 @@ import {
   createGroundRingTumble,
   applyBloodSurface,
 } from '../world/p1Effects.js';
-import { createFingerThreads, createSunAtmosphere } from '../world/p2Effects.js';
+import { createFingerThreads, createSunAtmosphere, createMountainBarrier } from '../world/p2Effects.js';
 import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
 
 
@@ -327,6 +327,9 @@ export class SceneManager {
       if (level.id === 'p2') {
         const threads = createFingerThreads(root);
         if (threads) this.content.add(threads);
+
+        const barrier = createMountainBarrier(root);
+        if (barrier) this._activeEffects.push(barrier);
 
         let sun = null;
         root.traverse((obj) => {
