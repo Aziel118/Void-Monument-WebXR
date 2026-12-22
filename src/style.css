@@ -32,40 +32,31 @@ body {
   transition: opacity 0.4s ease;
 }
 
-#desktop-menu {
+#return-hub {
   position: fixed;
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  max-width: 92vw;
-  justify-content: center;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  background: rgba(10, 10, 20, 0.6);
+  color: #f0ede6cc;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease, color 0.15s ease;
   z-index: 10;
 }
 
-#desktop-menu button {
-  background: rgba(10, 10, 20, 0.72);
-  color: #f0ede6;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 999px;
-  padding: 8px 16px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-  transition: background 0.15s ease, transform 0.15s ease;
-}
-
-#desktop-menu button:hover {
+#return-hub:hover,
+#return-hub:focus-visible {
   background: rgba(60, 60, 90, 0.85);
-  transform: translateY(-1px);
+  color: #f0ede6;
 }
 
-#desktop-menu button.active {
-  background: #4dabf7;
-  color: #0a0a12;
-  border-color: transparent;
+#return-hub[hidden] {
+  display: none;
 }
 
 #desktop-hint {
@@ -180,23 +171,18 @@ body.touch-mode #touch-hint {
   z-index: 9;
 }
 
-body.touch-mode #desktop-menu {
-  bottom: max(10px, env(safe-area-inset-bottom));
-  gap: 4px;
-  width: min(92vw, 42rem);
-}
-
-body.touch-mode #desktop-menu button {
-  min-width: 44px;
+/* Above the arrow pad's height, so the two never overlap on a narrow phone. */
+body.touch-mode #return-hub {
+  bottom: calc(132px + env(safe-area-inset-bottom));
   min-height: 44px;
-  padding: 6px 9px;
+  padding: 8px 14px;
 }
 
 body.touch-mode #touch-pad {
   display: grid;
   position: fixed;
   left: max(12px, env(safe-area-inset-left));
-  bottom: calc(112px + env(safe-area-inset-bottom));
+  bottom: calc(24px + env(safe-area-inset-bottom));
   grid-template-columns: repeat(3, 44px) 12px 44px;
   grid-template-rows: repeat(2, 44px);
   gap: 4px;
@@ -227,8 +213,3 @@ body.touch-mode #touch-pad {
 .move-up { grid-area: 1 / 5; }
 .move-down { grid-area: 2 / 5; }
 
-@media (orientation: landscape) and (max-height: 620px) {
-  body.touch-mode #touch-pad {
-    bottom: calc(62px + env(safe-area-inset-bottom));
-  }
-}

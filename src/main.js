@@ -12,6 +12,7 @@ const loadingOverlay = document.getElementById('loading-overlay');
 const loadTitle = document.getElementById('load-title');
 const loadDetail = document.getElementById('load-detail');
 const loadRetry = document.getElementById('load-retry');
+const loadStay = document.getElementById('load-stay');
 
 // Phones and tablets (including iPads, which report themselves as a Mac)
 // get the touch layout: drag-to-look, an on-screen arrow pad, bigger scene
@@ -22,12 +23,14 @@ const isTouch =
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 document.body.classList.toggle('touch-mode', isTouch);
 
-function showLoading(title, detail, retry) {
+function showLoading(title, detail, retry, stay) {
   loadTitle.textContent = title;
   loadDetail.textContent = detail;
   loadingOverlay.classList.remove('finished');
   loadRetry.hidden = !retry;
   loadRetry.onclick = retry || null;
+  loadStay.hidden = !stay;
+  loadStay.onclick = stay || null;
 }
 
 const scene = new THREE.Scene();
@@ -176,12 +179,17 @@ sceneManager.onLevelStart = (level) => showLoading(`Loading ${level.title}…`, 
 sceneManager.onLevelProgress = (level, loaded) => {
   loadDetail.textContent = `${(loaded / 1e6).toFixed(1)} MB downloaded`;
 };
+// A failed load leaves the previous scene in place underneath, so besides
+// trying again the visitor can simply go back to where they were.
 sceneManager.onLevelError = (level) =>
-  showLoading('This scene did not load.', 'Check your connection and try again, or pick another scene below.', () =>
-    sceneManager.goTo(level.id)
+  showLoading(
+    'This scene did not load.',
+    'Check your connection and try again.',
+    () => sceneManager.goTo(level.id),
+    sceneManager.current ? () => loadingOverlay.classList.add('finished') : null
   );
 sceneManager.onLevelChange = (level, spawn, lighting) => {
-  updateDesktopMenuActive(level.id);
+  returnButton.hidden = level.isHub;
   if (!renderer.xr.isPresenting) {
     const target = spawn.position.clone().addScaledVector(spawn.forward, 6);
     fly.faceWorldPoint(target);
@@ -190,7 +198,8 @@ sceneManager.onLevelChange = (level, spawn, lighting) => {
   loadingOverlay.classList.add('finished');
 };
 
-buildDesktopMenu(sceneManager);
+const returnButton = buildReturnButton(sceneManager);
+buildHints();
 buildTouchPad();
 buildCrosshair();
 
@@ -231,27 +240,32 @@ if (typeof ResizeObserver !== 'undefined') {
   new ResizeObserver(resizeToContainer).observe(container);
 }
 
-function buildDesktopMenu(manager) {
-  const menu = document.createElement('div');
-  menu.id = 'desktop-menu';
-  manager.levels.forEach((level) => {
-    const btn = document.createElement('button');
-    btn.textContent = level.title;
-    btn.dataset.levelId = level.id;
-    btn.addEventListener('click', () => manager.goTo(level.id));
-    menu.appendChild(btn);
-  });
-  document.body.appendChild(menu);
+// Scenes are reached only through their portals, as in the headset; there
+// is no menu to jump between them. The one on-screen control is a way back
+// to the monument, for anyone who can't find the return portal. It is
+// hidden at the monument itself.
+function buildReturnButton(manager) {
+  const hub = manager.levels.find((level) => level.isHub);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'return-hub';
+  btn.textContent = `Back to ${hub.title}`;
+  btn.hidden = true;
+  btn.addEventListener('click', () => manager.goTo(hub.id));
+  document.body.appendChild(btn);
+  return btn;
+}
 
+function buildHints() {
   const hint = document.createElement('div');
   hint.id = 'desktop-hint';
   hint.textContent =
-    'Click the view to look around · WASD move · Space/Shift up-down · Left click or E to use a portal · Esc to release mouse';
+    'Click the view to look around · WASD move · Space/Shift up-down · Aim at a glowing portal and click or press E to go through · Esc to release mouse';
   document.body.appendChild(hint);
 
   const touchHint = document.createElement('div');
   touchHint.id = 'touch-hint';
-  touchHint.textContent = 'Drag to look · Arrows to move · Tap a portal or pick a scene';
+  touchHint.textContent = 'Drag to look · Arrows to move · Tap a glowing portal to go through';
   document.body.appendChild(touchHint);
 }
 
@@ -298,11 +312,4 @@ function buildCrosshair() {
   const crosshair = document.createElement('div');
   crosshair.id = 'crosshair';
   document.body.appendChild(crosshair);
-}
-
-function updateDesktopMenuActive(levelId) {
-  document.querySelectorAll('#desktop-menu button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.levelId === levelId);
-    btn.setAttribute('aria-pressed', String(btn.dataset.levelId === levelId));
-  });
 }
