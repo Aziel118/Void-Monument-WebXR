@@ -265,6 +265,44 @@ body.loading :is(#desktop-hint, #touch-hint, #return-hub, #touch-pad, #crosshair
   50% { opacity: 0.85; }
 }
 
+/* Dark system theme: the same frost, cord and script, turned to night. */
+@media (prefers-color-scheme: dark) {
+  #loading-overlay {
+    color: #ece6e8;
+    background: rgb(16 14 18 / 0.8);
+  }
+  #loading-overlay.first {
+    background: #100e12;
+  }
+  #loading-overlay.finished {
+    background: rgb(16 14 18 / 0);
+  }
+  #load-title {
+    color: #c75a6c;
+    text-shadow: 0.015em 0.102em 0.038em rgb(0 0 0 / 0.55), 0 0 0.6rem rgb(199 90 108 / 0.18);
+  }
+  #load-detail {
+    color: #b9b2b5;
+  }
+  #loading-overlay a {
+    color: #8cc4c4;
+  }
+  #loading-overlay button {
+    color: #f3dfe4;
+    background: #3a1f27;
+    border-color: #8a5363;
+  }
+  #loading-overlay button:hover {
+    background: #4a2832;
+  }
+  .loading-cord .lc-shadow2,
+  .loading-cord .lc-shadow { stroke: #000; }
+  .loading-cord .lc-nap { stroke: #a3384a; }
+  .loading-cord .lc-base { stroke: #a3384a; }
+  .loading-cord .lc-fleck { stroke: #c46b78; }
+  .loading-cord .lc-pile { stroke: #5c1621; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #loading-overlay,
   #loading-overlay.finished {
