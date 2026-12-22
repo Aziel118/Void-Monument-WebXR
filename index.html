@@ -475,6 +475,8 @@ nav a{font-weight:500}
 /* entering the work: the glass frosts over, then the WebXR page opens */
 .vm-leave{position:fixed;inset:0;z-index:50;pointer-events:none;background:rgb(255 255 255 / 0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);transition:background .22s var(--ease-out),backdrop-filter .22s var(--ease-out),-webkit-backdrop-filter .22s var(--ease-out)}
 .vm-leave.on{background:rgb(255 255 255 / .82);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+/* with a dark system theme the frost on the way into the work is dark, matching the loading screen that follows */
+@media(prefers-color-scheme:dark){.vm-leave.on{background:rgb(16 14 18 / .82)}}
 @media(prefers-reduced-motion:reduce){.vm-zoom img{transition:opacity .2s var(--ease-out)}
  .js-motion .hero.stage :is(h1,.eyebrow,.intro,.actions,.experience-note){animation:vm-fade .4s var(--ease-out) both}}
 /* grain: dithers banding in the frost so it reads as a material, not a gradient */
