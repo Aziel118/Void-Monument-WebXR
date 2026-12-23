@@ -291,8 +291,8 @@ export function replaceConeShardsWithEyeballs(root, classified) {
       // resting direction, and how briskly they ease toward wherever
       // they're currently aiming.
       idleAmplitude: 0.08 + Math.random() * 0.16,
-      trackStrength: 0.35 + Math.random() * 0.55,
-      maxSwivel: THREE.MathUtils.degToRad(28 + Math.random() * 22),
+      trackStrength: 0.7 + Math.random() * 0.3,
+      maxSwivel: THREE.MathUtils.degToRad(55 + Math.random() * 25),
       easeSpeed: 1.8 + Math.random() * 2.4,
     };
   });
@@ -341,7 +341,7 @@ export function replaceConeShardsWithEyeballs(root, classified) {
         // toward tracking the closer that direction gets to pointing
         // backward, so it eases back to its idle glance instead of
         // snapping to a direction it has no business facing.
-        const facingAmount = THREE.MathUtils.clamp(toTarget.dot(outward), 0, 1);
+        const facingAmount = THREE.MathUtils.smoothstep(toTarget.dot(outward), -0.45, 0.35);
         const angleToTarget = outward.angleTo(toTarget);
         trackedDir.copy(
           angleToTarget > maxSwivel ? slerpVectors(outward, toTarget, maxSwivel / angleToTarget) : toTarget
@@ -366,11 +366,13 @@ export function replaceConeShardsWithEyeballs(root, classified) {
   applyFrame(0, 0, null);
 
   let t = 0;
+  const viewer = new THREE.Vector3();
   return {
     object3D: instanced,
-    update(delta, _raycaster, _camera, gazeTarget) {
+    update(delta, _raycaster, camera, gazeTarget) {
       t += delta;
-      applyFrame(t, delta, gazeTarget);
+      // they watch you, not what you look at
+      applyFrame(t, delta, camera ? camera.getWorldPosition(viewer) : gazeTarget);
     },
   };
 }
@@ -894,7 +896,7 @@ export function createWatchedRoom(root, classified, spawn) {
   disposables.push(vesselMat);
   const coneEyes = (classified?.onCone ?? []).map((c) => c.pos);
   const vessels = [];
-  const addVessel = (a, b) => {
+  const addVessel = (a, b, thick = 0.022) => {
     if (!a || !b) return;
     // keep the web clear of where the visitor arrives
     if (spawn) {
@@ -905,13 +907,13 @@ export function createWatchedRoom(root, classified, spawn) {
       if (closestOnSegment(head, a, m, n).distanceTo(head) < 1.5 || closestOnSegment(head, m, b, n).distanceTo(head) < 1.5) return;
     }
     const sag = Math.min(1.6, a.distanceTo(b) * 0.12);
-    vessels.push({ a: a.clone(), b: b.clone(), sag, push: new THREE.Vector3(), mesh: null, snapped: 0, dirty: true, phase: rand(0, 6) });
+    vessels.push({ a: a.clone(), b: b.clone(), sag, push: new THREE.Vector3(), mesh: null, snapped: 0, dirty: true, phase: rand(0, 6), r: thick });
   };
   const sortedWatchers = [...watchers];
   for (let i = 0; i < 18 && coneEyes.length; i++) {
     const from = coneEyes[Math.floor(Math.random() * coneEyes.length)];
     const to = sortedWatchers[(i * 7) % sortedWatchers.length]?.mesh.position;
-    addVessel(from, to);
+    addVessel(from, to, rand(0.03, 0.042));
   }
   watchers.forEach((w, i) => {
     let best = null;
@@ -921,7 +923,7 @@ export function createWatchedRoom(root, classified, spawn) {
       const d = o.mesh.position.distanceTo(w.mesh.position);
       if (d < bestD && d > 1.2) { bestD = d; best = o; }
     });
-    if (best && bestD < 6 && Math.random() < 0.75) addVessel(w.mesh.position, best.mesh.position);
+    if (best && bestD < 6 && Math.random() < 0.45) addVessel(w.mesh.position, best.mesh.position, rand(0.014, 0.024));
   });
   const curveFor = (v) => {
     const mid = v.a.clone().lerp(v.b, 0.5);
@@ -933,9 +935,9 @@ export function createWatchedRoom(root, classified, spawn) {
     if (v.mesh) { v.mesh.geometry.dispose(); group.remove(v.mesh); }
     const tension = THREE.MathUtils.clamp(v.push.length() / 1.1, 0, 1);
     const curve = curveFor(v);
-    const radius = 0.03 * (1 - tension * 0.55);
+    const radius = v.r * (1 - tension * 0.55);
     const geo = new THREE.TubeGeometry(curve, 32, radius, 8, false);
-    tileAlong(geo, curve.getLength(), 0.03);
+    tileAlong(geo, curve.getLength(), v.r);
     v.mesh = new THREE.Mesh(geo, vesselMat);
     group.add(v.mesh);
     v.dirty = false;
@@ -952,7 +954,7 @@ export function createWatchedRoom(root, classified, spawn) {
         const p = curve.getPoint(t);
         p.y -= Math.sin((i / 5) * Math.PI * 0.5) * 0.25 * v.snapped;
         return p;
-      })), 10, 0.026, 8, false);
+      })), 10, v.r * 0.85, 8, false);
     const g1 = half(0, k);
     const g2 = half(1, 1 - k);
     const m = new THREE.Group();
@@ -993,9 +995,9 @@ export function createWatchedRoom(root, classified, spawn) {
     neck.position.set(x, floorY + 0.27, z);
     const head = new THREE.Group();
     head.position.set(x, floorY + 0.72, z);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 16), eyeBallMat);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 32, 20), eyeBallMat);
     ball.rotation.y = -Math.PI / 2; // texture's iris sits on +X; turn it to face +Z
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.022, 8, 32), camBodyMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.014, 8, 40), camBodyMat);
     head.add(ball, rim);
     group.add(stand, neck, head);
     trackers.push({ obj: head, speed: rand(1.5, 2.5) });
@@ -1014,6 +1016,15 @@ export function createWatchedRoom(root, classified, spawn) {
     const z = coneCentre.z + Math.sin(a) * r;
     if (inRoom(x, z)) placeWebcam(x, z);
   }
+
+  // --- light: one cold light from above on the cone, the eyes catching it;
+  //     a low red glow from the ring onto the wet floor ---
+  const key = new THREE.SpotLight(0xd8e2f0, 120, 40, 0.5, 0.8, 1.3);
+  key.position.set(coneCentre.x + 1.5, floorY + 16, coneCentre.z - 2);
+  key.target.position.copy(coneCentre).setY(floorY + 1);
+  const ember = new THREE.PointLight(0xc4141e, 6, 9, 1.6);
+  ember.position.set(coneCentre.x, floorY + 0.5, coneCentre.z);
+  group.add(key, key.target, ember);
 
   // --- breathing mist ---
   const BASE_FOG = 0.05;

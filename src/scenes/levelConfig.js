@@ -25,7 +25,7 @@ export const LEVELS = [
     spawn: [0, 0, 3],
     color: 0xff8787,
     // "the whole tone is grey" (the participant): no stars, a grey mist
-    sky: { type: 'color', color: 0x4a4c50 },
+    sky: { type: 'color', color: 0x464a50 },
     envHdr: '/hdr/Bright_Michigan_Fun_Room.exr',
   },
   {

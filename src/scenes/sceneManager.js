@@ -396,7 +396,7 @@ export class SceneManager {
     // leak into a scene that never asked for it.
     this.scene.fog = level.id === 'p2' ? new THREE.FogExp2(0x241506, 0.022)
       // P1: the grey mist from the participant's account (it breathes; see createWatchedRoom)
-      : level.id === 'p1' ? new THREE.FogExp2(0x4a4c50, 0.05)
+      : level.id === 'p1' ? new THREE.FogExp2(0x464a50, 0.05)
       : null;
 
     const crystalPositions = new Map();
