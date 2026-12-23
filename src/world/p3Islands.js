@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Water } from 'three/addons/objects/Water.js';
 
 // P3, after the participant's own account in the digital storytelling
 // workshop and her three drawings:
@@ -64,6 +65,50 @@ function islandGeometry(seed, radius, height) {
   }
   g.computeVertexNormals();
   return g;
+}
+
+// A tileable normal map for the waves, made in code (sums of sine waves at
+// whole-number frequencies, so it repeats seamlessly).
+let normals = null;
+function waveNormals() {
+  if (normals) return normals;
+  const N = 256;
+  const h = new Float32Array(N * N);
+  const r = rng(77);
+  const waves = Array.from({ length: 24 }, () => ({
+    fx: Math.round((r() - 0.5) * 14),
+    fy: Math.round((r() - 0.5) * 14),
+    a: 0.4 + r(),
+    p: r() * Math.PI * 2,
+  })).filter((w) => w.fx || w.fy);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let v = 0;
+      for (const w of waves) v += (w.a / Math.hypot(w.fx, w.fy)) * Math.sin(((w.fx * x + w.fy * y) / N) * Math.PI * 2 + w.p);
+      h[y * N + x] = v;
+    }
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  const img = g.createImageData(N, N);
+  const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.2;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.2;
+      const len = Math.hypot(dx, dy, 1);
+      const i = (y * N + x) * 4;
+      img.data[i] = ((-dx / len) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((-dy / len) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = ((1 / len) * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  normals = new THREE.CanvasTexture(c);
+  normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
+  return normals;
 }
 
 // The same, coarser, for the thousands of far islands.
@@ -291,12 +336,10 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     return false;
   };
 
-  // Night: her lake darkened (its texture kept), a faint cold moon, and a
-  // dark water disc beyond the lake so the archipelago can reach the horizon.
-  if (lake && lake.material?.color) {
-    const original = lake.material.color.clone();
-    lake.material.color.setHex(0x46536e);
-    disposables.push({ dispose: () => lake.material.color.copy(original) });
+  // Night: her flat lake is replaced by open water (below), with a cold moon.
+  if (lake) {
+    lake.visible = false;
+    disposables.push({ dispose: () => (lake.visible = true) });
   }
   root.traverse((o) => {
     if (o.isMesh && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.15;
@@ -342,49 +385,6 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   group.userData.sky = sky;
   group.add(sky);
 
-  // A shimmer of moonlight on her lake: a thin layer just above its surface
-  // that lights up small ripples where they catch the moon.
-  if (lake) {
-    const lb = boxOf(lake);
-    const sheenUniforms = { uTime: { value: 0 }, uMoon: { value: moonDir }, uCam: { value: new THREE.Vector3() } };
-    const sheen = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(lb.max.x - lb.min.x, lb.max.z - lb.min.z, 1, 1)),
-      track(
-        new THREE.ShaderMaterial({
-          uniforms: sheenUniforms,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-          fragmentShader: `
-            uniform float uTime; uniform vec3 uMoon; uniform vec3 uCam;
-            varying vec3 vW;
-            float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
-            float noise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
-              return mix(mix(hash(i),hash(i+vec2(1,0)),u.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x), u.y); }
-            void main(){
-              vec2 p = vW.xz;
-              float e = 0.25;
-              float h0 = noise(p*1.6 + uTime*0.25) + 0.5*noise(p*4.1 - uTime*0.35);
-              float hx = noise((p+vec2(e,0.0))*1.6 + uTime*0.25) + 0.5*noise((p+vec2(e,0.0))*4.1 - uTime*0.35);
-              float hz = noise((p+vec2(0.0,e))*1.6 + uTime*0.25) + 0.5*noise((p+vec2(0.0,e))*4.1 - uTime*0.35);
-              vec3 n = normalize(vec3((h0-hx)*0.55, 1.0, (h0-hz)*0.55));
-              vec3 v = normalize(uCam - vW);
-              vec3 r = reflect(-v, n);
-              float glint = pow(max(dot(r, uMoon), 0.0), 220.0);
-              float d = length(uCam.xz - p);
-              float fade = (1.0 - smoothstep(250.0, 480.0, d)) * smoothstep(3.0, 40.0, d);
-              gl_FragColor = vec4(vec3(0.75, 0.82, 1.0) * glint * 1.2 * fade, 1.0);
-            }`,
-        })
-      )
-    );
-    sheen.rotation.x = -Math.PI / 2;
-    sheen.position.set((lb.min.x + lb.max.x) / 2, lb.max.y + 0.02, (lb.min.z + lb.max.z) / 2);
-    sheen.userData.uniforms = sheenUniforms;
-    group.add(sheen);
-    group.userData.sheen = sheen;
-  }
 
   const waterUniforms = {
     uTime: { value: 0 },
@@ -394,13 +394,34 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     uLights: { value: 0 },
     uCam: { value: new THREE.Vector3() },
   };
-  const water = new THREE.Mesh(
-    track(new THREE.RingGeometry(470, 1500, 96, 1)),
-    track(new THREE.ShaderMaterial({ uniforms: waterUniforms, vertexShader: waterVertex, fragmentShader: waterFragment }))
-  );
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(lake ? boxOf(lake).getCenter(new THREE.Vector3()).x : base.x, lakeY - 0.05, lake ? boxOf(lake).getCenter(new THREE.Vector3()).z : base.z);
-  group.add(water);
+  // Open water: rolling waves that mirror the islands, the people, their
+  // phone lights and the moon, darkening to deep teal where it looks down
+  // into it and brightening to sky at a glancing angle, as real water does.
+  const waterCenter = lake ? boxOf(lake).getCenter(new THREE.Vector3()) : base.clone();
+  const ocean = new Water(track(new THREE.PlaneGeometry(3000, 3000)), {
+    textureWidth: 512,
+    textureHeight: 512,
+    waterNormals: waveNormals(),
+    sunDirection: moonDir,
+    sunColor: 0xc9d6ff,
+    waterColor: 0x0b2c38,
+    distortionScale: 3.2,
+    fog: true,
+  });
+  ocean.rotation.x = -Math.PI / 2;
+  ocean.position.set(waterCenter.x, lakeY, waterCenter.z);
+  ocean.material.uniforms.size.value = 1.6;
+  group.add(ocean);
+  disposables.push(ocean.material, { dispose: () => ocean.material.uniforms.mirrorSampler?.value?.dispose?.() });
+  // the comfort vignette sits in front of the visitor's eyes; keep it out of
+  // the water's reflection
+  const oceanBeforeRender = ocean.onBeforeRender;
+  ocean.onBeforeRender = function (...args) {
+    const was = vignette.visible;
+    vignette.visible = false;
+    oceanBeforeRender.apply(this, args);
+    vignette.visible = was;
+  };
 
   // the small islands wear her own rock material, so they read as more of hers
   const stone = Array.isArray(mine.material) ? mine.material[0] : mine.material;
@@ -576,26 +597,6 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   );
   lights.frustumCulled = false;
   group.add(lights);
-  // their reflections in the water: the same lights mirrored under the
-  // surface, fainter, so every phone also lies on the water beneath it
-  const reflectionUniforms = { ...lightUniforms, uColor: { value: PHONE_LIGHT.clone().multiplyScalar(0.32) } };
-  const reflections = new THREE.Points(
-    lightGeo,
-    track(
-      new THREE.ShaderMaterial({
-        uniforms: reflectionUniforms,
-        vertexShader: lightVertex,
-        fragmentShader: lightFragment,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    )
-  );
-  reflections.scale.y = -1;
-  reflections.position.y = 2 * lakeY + 0.02;
-  reflections.frustumCulled = false;
-  group.add(reflections);
   const theirGlow = new THREE.Points(
     track(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(theirPhone.toArray(), 3))),
     track(
@@ -750,6 +751,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
       lightUniforms.uProgress.value = rise > 0 ? 0.02 + rise : -1;
       waterUniforms.uLights.value = rise;
+      ocean.material.uniforms.time.value += delta * 0.55;
       group.userData.sky.position.copy(camPos);
       const sheen = group.userData.sheen;
       if (sheen) {
