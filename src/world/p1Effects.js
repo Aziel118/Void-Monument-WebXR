@@ -383,19 +383,122 @@ export function replaceConeShardsWithEyeballs(root, classified) {
 // them their own small tumble so the ring reads as restless rather than a
 // frozen prop. "center" (the return-marker's own visual anchor) is
 // deliberately excluded - it needs to stay still and in place.
+// Many identical still pieces in her model (hundreds of small cubes sharing
+// one geometry and material) are drawn as one instanced mesh per kind
+// instead of one draw call each, which a headset cannot afford.
+export function batchStillDuplicates(root, minCount = 8) {
+  root.updateMatrixWorld(true);
+  const rootInverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.visible || Array.isArray(o.material)) return;
+    if (o.morphTargetInfluences || o.children.length) return;
+    const key = o.geometry.uuid + '|' + o.material.uuid;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  const made = [];
+  groups.forEach((items) => {
+    if (items.length < minCount) return;
+    // only pieces that are really shown (every ancestor visible)
+    const shown = items.filter((o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; });
+    if (shown.length < minCount) return;
+    const { geometry, material } = shown[0];
+    const mesh = new THREE.InstancedMesh(geometry, material, shown.length);
+    mesh.name = 'p1-batched';
+    mesh.castShadow = shown[0].castShadow;
+    mesh.receiveShadow = shown[0].receiveShadow;
+    const m = new THREE.Matrix4();
+    shown.forEach((o, i) => {
+      mesh.setMatrixAt(i, m.multiplyMatrices(rootInverse, o.matrixWorld));
+      o.visible = false;
+    });
+    mesh.computeBoundingSphere();
+    root.add(mesh);
+    made.push(mesh);
+  });
+  return {
+    update() {},
+    dispose() {
+      made.forEach((mesh) => { mesh.removeFromParent(); mesh.dispose(); });
+    },
+  };
+}
+
 export function createGroundRingTumble(root, classified) {
   const { onGround } = classified ?? classifyShards(root) ?? {};
   if (!onGround || onGround.length === 0) return null;
 
-  const items = onGround.map(({ obj }) => ({
-    obj,
-    axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
-    speed: 0.5 + Math.random() * 1.6,
-  }));
+  // Hundreds of separate shard meshes cost one draw call each (more with
+  // shadows), far too many for a headset. They share one geometry and a
+  // couple of materials, so each geometry+material pair becomes a single
+  // InstancedMesh and the originals are hidden; the tumble then turns the
+  // instances instead of the objects.
+  root.updateMatrixWorld(true);
+  const rootInverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map();
+  onGround.forEach(({ obj }) => {
+    const key = obj.geometry.uuid + '|' + obj.material.uuid;
+    if (!groups.has(key)) groups.set(key, { geometry: obj.geometry, material: obj.material, castShadow: obj.castShadow, receiveShadow: obj.receiveShadow, items: [] });
+    groups.get(key).items.push(obj);
+  });
+  const batches = [];
+  // one-off pieces (and anything another effect may hide later, such as the
+  // coral under the cone's blood) keep turning as themselves
+  const loose = [];
+  groups.forEach(({ geometry, material, castShadow, receiveShadow, items }) => {
+    if (items.length < 2) {
+      items.forEach((obj) => loose.push({
+        obj,
+        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+        speed: 0.5 + Math.random() * 1.6,
+      }));
+      return;
+    }
+    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+    mesh.name = 'p1-ring-shards';
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    const state = items.map((obj) => {
+      const m = new THREE.Matrix4().multiplyMatrices(rootInverse, obj.matrixWorld);
+      const position = new THREE.Vector3();
+      const quaternion = new THREE.Quaternion();
+      const scale = new THREE.Vector3();
+      m.decompose(position, quaternion, scale);
+      obj.visible = false;
+      return {
+        position, quaternion, scale,
+        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+        speed: 0.5 + Math.random() * 1.6,
+      };
+    });
+    root.add(mesh);
+    batches.push({ mesh, state });
+  });
+  const spin = new THREE.Quaternion();
+  const m = new THREE.Matrix4();
+  const place = (delta) => {
+    batches.forEach(({ mesh, state }) => {
+      state.forEach((s, i) => {
+        if (delta) s.quaternion.multiply(spin.setFromAxisAngle(s.axis, s.speed * delta));
+        mesh.setMatrixAt(i, m.compose(s.position, s.quaternion, s.scale));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    });
+  };
+  place(0);
 
   return {
     update(delta) {
-      items.forEach(({ obj, axis, speed }) => obj.rotateOnAxis(axis, speed * delta));
+      place(delta);
+      loose.forEach(({ obj, axis, speed }) => obj.rotateOnAxis(axis, speed * delta));
+    },
+    dispose() {
+      batches.forEach(({ mesh }) => {
+        mesh.removeFromParent();
+        mesh.dispose();
+      });
     },
   };
 }
@@ -816,6 +919,11 @@ function paperEyeTexture(ink) {
   return tex;
 }
 
+const NO_HIT = () => {};
+function noRaycast(o) {
+  if (o.raycast !== NO_HIT) o.raycast = NO_HIT;
+}
+
 const _tmp = new THREE.Vector3();
 const _tmp2 = new THREE.Vector3();
 
@@ -850,7 +958,7 @@ export function createWatchedRoom(root, classified, spawn) {
   // eyes like the ones in her drawing: marker on paper, cut out
   const paperEyes = ['#24345e', '#1a1a1e', '#4a3a6a'].map((ink) => {
     const tex = paperEyeTexture(ink);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 });
     disposables.push(tex, mat);
     return mat;
   });
@@ -1198,11 +1306,15 @@ export function createWatchedRoom(root, classified, spawn) {
         if (v.dirty) buildVessel(v);
       });
       vesselMat.emissiveIntensity = 0.45 + Math.sin(t * 2.2) * 0.25; // a slow pulse
+      // none of this is ground: keep the headset's teleport ray from landing
+      // on an eye, a vessel or a tube (new meshes appear as vessels rebuild)
+      group.traverse(noRaycast);
 
     },
     dispose() {
       disposables.forEach((d) => d.dispose());
-      vessels.forEach((v) => v.mesh?.geometry?.dispose());
+      // every geometry made here (cameras, stands, vessels, tubes)
+      group.traverse((o) => o.geometry?.dispose?.());
     },
   };
 }

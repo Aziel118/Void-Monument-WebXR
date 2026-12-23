@@ -11,6 +11,7 @@ import {
   createGroundRingTumble,
   applyBloodSurface,
   createWatchedRoom,
+  batchStillDuplicates,
 } from '../world/p1Effects.js';
 import { createFingerThreads, createSunAtmosphere, createSightBoundary } from '../world/p2Effects.js';
 import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
@@ -329,6 +330,7 @@ export class SceneManager {
           this.content.add(blood.object3D);
           this._activeEffects.push(blood);
         }
+        this._activeEffects.push(batchStillDuplicates(root));
         const watched = createWatchedRoom(root, classified, spawn.position);
         if (watched) {
           this.content.add(watched.object3D);

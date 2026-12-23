@@ -140,10 +140,12 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
       return;
     }
 
-    const floorHits = raycaster.intersectObjects(sceneManager.content.children, true);
-    if (floorHits.length > 0) {
+    // the raycaster does not skip hidden meshes, so drop hits on anything
+    // that is not actually shown (hidden originals, hidden props)
+    const floorHit = raycaster.intersectObjects(sceneManager.content.children, true).find((h) => isShown(h.object));
+    if (floorHit) {
       state.hitType = 'floor';
-      state.hitPoint.copy(floorHits[0].point);
+      state.hitPoint.copy(floorHit.point);
       teleportMarker.position.copy(state.hitPoint);
       teleportMarker.visible = true;
       if (line) line.material.color.set(0xffffff);
@@ -155,6 +157,11 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
   };
 
   return state;
+}
+
+function isShown(obj) {
+  for (let o = obj; o; o = o.parent) if (!o.visible) return false;
+  return true;
 }
 
 export function updateTeleportVisuals(xrState) {
