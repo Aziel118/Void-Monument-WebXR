@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LEVELS } from './levelConfig.js';
 import { loadLevelRoot } from './modelLoader.js';
 import { registerRotator, clearRotators } from '../behaviors/rotateSelfY.js';
-import { createPortal } from '../world/portal.js';
+import { createPortal, makeFeatherTexture } from '../world/portal.js';
 import { applyEnvironment } from '../world/environment.js';
 import { applyP7Overrides, createBubbleField, setupTreeDissolve, createRain } from '../world/p7Effects.js';
 import {
@@ -417,12 +417,14 @@ export class SceneManager {
     const crystalPositions = new Map();
     const crystalBounds = new Map();
     const crystalColours = new Map();
+    const crystalNodes = new Map();
     if (level.isHub) {
       const crystals = findCrystalNodes(root);
       if (crystals.length > 0) {
         crystals.forEach((crystal) => {
           registerRotator(crystal, { speed: 25, clockwise: true });
           crystalPositions.set(crystal.name.toLowerCase(), crystal.getWorldPosition(new THREE.Vector3()));
+          crystalNodes.set(crystal.name.toLowerCase(), crystal);
           // the whole crystal, so a click anywhere on it travels (it spins,
           // so a sphere around it covers every turn)
           crystalBounds.set(crystal.name.toLowerCase(), new THREE.Box3().setFromObject(crystal).getBoundingSphere(new THREE.Sphere()));
@@ -451,7 +453,7 @@ export class SceneManager {
     await applyEnvironment(this.scene, level);
     if (token !== this._loadToken) return;
 
-    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds, crystalColours);
+    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds, crystalColours, crystalNodes);
     this.current = level.id;
     if (this.onLevelChange) this.onLevelChange(level, spawn, { light: primaryLight, bbox: bboxInfo });
   }
@@ -488,7 +490,7 @@ export class SceneManager {
   // crystal prop (Ruby for P1, Orange Citrine for P2, ...) - so the portal
   // marker wraps that crystal in place instead of laying portals out on a
   // synthetic circle.
-  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null, crystalBounds = new Map(), crystalColours = new Map()) {
+  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null, crystalBounds = new Map(), crystalColours = new Map(), crystalNodes = new Map()) {
     const eyeHeight = spawn.position.y + 1.2;
     if (level.isHub) {
       const others = this.levels.filter((l) => !l.isHub);
@@ -523,6 +525,40 @@ export class SceneManager {
           portal.add(hit);
           portal.updateMatrixWorld(true);
           hit.position.copy(portal.worldToLocal(bounds.center.clone()));
+
+          // No glass ball: a soft, feathered radiance spread over the whole
+          // crystal in its own colour, so each one looks lit from within.
+          const [ball, glow] = portal.children;
+          ball.visible = false;
+          glow.material.map = makeFeatherTexture();
+          // tinted light, not added light: added light vanishes against the
+          // bright sky, a tint reads on sky and cloud alike
+          glow.material.blending = THREE.NormalBlending;
+          glow.material.opacity = shown?.dark ? 0.55 : 0.62;
+          glow.material.needsUpdate = true;
+          glow.scale.setScalar(bounds.radius * 3.4);
+          // the halo sits just behind the crystal as seen from the viewer,
+          // so it glows around the crystal without veiling it
+          const centreLocal = hit.position.clone();
+          const centreWorld = bounds.center.clone();
+          const toViewer = new THREE.Vector3();
+          const viewerPos = new THREE.Vector3();
+          glow.onBeforeRender = (_r, _s, camera) => {
+            camera.getWorldPosition(viewerPos);
+            toViewer.subVectors(viewerPos, centreWorld).normalize();
+            glow.position.copy(centreLocal).addScaledVector(portal.worldToLocal(centreWorld.clone().addScaledVector(toViewer, -bounds.radius * 0.9)).sub(centreLocal), 1);
+            glow.updateMatrixWorld();
+            glow.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, glow.matrixWorld);
+          };
+          // and a faint inner light on the crystal itself
+          if (shown && !shown.dark) {
+            const crystal = crystalNodes.get(target.id);
+            crystal?.traverse((o) => {
+              if (!o.isMesh || !o.material?.emissive) return;
+              o.material = o.material.clone();
+              o.material.emissive.lerp(new THREE.Color(shown.color), 0.45);
+            });
+          }
         }
         this.portals.add(portal);
       });

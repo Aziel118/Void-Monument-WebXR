@@ -17,6 +17,33 @@ export function makeGlowTexture() {
   return glowTexture;
 }
 
+// A wide, feathered glow with no edge at all: a gaussian falloff from the
+// centre, used to make a whole crystal look lit from within.
+let featherTexture = null;
+export function makeFeatherTexture() {
+  if (featherTexture) return featherTexture;
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = (x + 0.5) / S * 2 - 1;
+      const dy = (y + 0.5) / S * 2 - 1;
+      const r2 = dx * dx + dy * dy;
+      // gaussian, eased to exactly zero at the rim so no edge ever shows
+      const a = Math.exp(-r2 * 3.2) * Math.max(0, 1 - r2) ** 1.5;
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  featherTexture = new THREE.CanvasTexture(canvas);
+  return featherTexture;
+}
+
 // A teleport "portal" marker: a soft, borderless glass sphere wrapped around
 // whatever is actually there (the hub's own crystal prop, or a level's real
 // content) instead of a separate high-contrast ring - just enough presence
