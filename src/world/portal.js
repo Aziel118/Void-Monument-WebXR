@@ -22,7 +22,7 @@ export function makeGlowTexture() {
 // content) instead of a separate high-contrast ring - just enough presence
 // to signal "interactive" without competing with the scene it's marking.
 export function createPortal(label, color = 0xffffff, radius = 0.55, options = {}) {
-  const { emissiveIntensity = 0.35, opacity = 0.3 } = options;
+  const { emissiveIntensity = 0.35, opacity = 0.3, glowOpacity = 0.5 } = options;
   const group = new THREE.Group();
   group.name = `portal-${label}`;
 
@@ -52,7 +52,7 @@ export function createPortal(label, color = 0xffffff, radius = 0.55, options = {
       map: makeGlowTexture(),
       color,
       transparent: true,
-      opacity: 0.5,
+      opacity: glowOpacity,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })

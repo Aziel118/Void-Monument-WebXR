@@ -357,13 +357,14 @@ export class SceneManager {
         if (islands) {
           this.content.add(islands.object3D);
           this._activeEffects.push(islands);
-          // the way back rides on the visitor's island, just behind them
+          // the way back: a quiet glass bead on her island, riding up with it
           returnPortalOverride = {
             position: islands.portalPosition,
-            color: level.color,
-            radius: 0.32,
-            emissiveIntensity: 0.6,
-            opacity: 0.3,
+            color: 0xd9dde6,
+            radius: 0.2,
+            emissiveIntensity: 0.12,
+            opacity: 0.14,
+            glowOpacity: 0.12,
           };
         }
 
@@ -466,8 +467,8 @@ export class SceneManager {
         // The level has its own real Unity-authored return marker - use its
         // exact position, sized to the real trigger object, instead of
         // guessing an offset from spawn.
-        const { position, color, radius, emissiveIntensity, opacity } = returnPortalOverride;
-        portal = createPortal(`Back to ${hub.title}`, color ?? hub.color, radius ?? 0.5, { emissiveIntensity, opacity });
+        const { position, color, radius, emissiveIntensity, opacity, glowOpacity } = returnPortalOverride;
+        portal = createPortal(`Back to ${hub.title}`, color ?? hub.color, radius ?? 0.5, { emissiveIntensity, opacity, glowOpacity });
         portal.position.copy(position);
       } else {
         const flatForward = new THREE.Vector3(spawn.forward.x, 0, spawn.forward.z);

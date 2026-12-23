@@ -17,18 +17,18 @@ import * as THREE from 'three';
 // still and their island slowly lifts and drifts back, the way a lift or a
 // boat moves you. Nothing turns or pushes the visitor's own view.
 //
-//   0s    night; alone on the sand of their island, inside its rocks
-//   6s    a slab of the island under their feet starts to rise and drift
-//         back, slowly, carrying them up out of the rocks
-//   ~14s  clear of the rocks: someone stands on the shore of the next
-//         island, holding a lit phone, and a red thread runs to it from the
-//         visitor's hand; it stretches as they keep rising
-//         then people with lit phones show on all her islands, and lights
-//         come on across the water, nearest first, until the water below is
-//         a second starry sky
-//   ~48s  the slab comes to rest high above her islands, and stays there
+//   arrive   night; alone on the sand of their island, inside its rocks
+//   shore    when the visitor walks to the island's edge and the water,
+//            the whole island starts to rise and drift back, slowly,
+//            carrying them with it
+//   +8s      high enough to see out: someone stands on the shore of the
+//            next island, holding a lit phone, and a red thread runs to it
+//            from the visitor's hand; it stretches as they keep rising.
+//            People with lit phones show on all her islands, and lights come
+//            on across the water, nearest first, until the water below is a
+//            second starry sky, every light on an island of its own
+//   +42s     the island comes to rest high above, and stays there
 
-const RISE_START = 6;
 const RISE_DURATION = 42;
 const PHONE_RED = new THREE.Color(0xff5a4a);
 const THREAD_RED = new THREE.Color(0xd8302f);
@@ -60,6 +60,21 @@ function islandGeometry(seed, radius, height) {
     let y = v.y;
     y = y > 0 ? Math.min(y, 0.35) * 0.55 : y; // flatten the top so it can be stood on
     p.setXYZ(i, v.x * radius * k, y * height, v.z * radius * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// The same, coarser, for the thousands of far islands.
+function lowIslandGeometry(seed, radius, height) {
+  const g = new THREE.IcosahedronGeometry(1, 1);
+  const r = rng(seed);
+  const p = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const k = 0.85 + r() * 0.25;
+    p.setXYZ(i, v.x * radius * k, (v.y > 0 ? Math.min(v.y, 0.35) * 0.55 : v.y) * height, v.z * radius * k);
   }
   g.computeVertexNormals();
   return g;
@@ -224,8 +239,6 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     }
   }
   if (!mine) return null;
-  const mineCenter = mineBox.getCenter(new THREE.Vector3());
-  const mineHalf = mineBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   const others = islands.filter((o) => o !== mine);
   const lakeY = lake ? boxOf(lake).max.y : groundY - 1;
 
@@ -259,7 +272,8 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   water.position.set(lake ? boxOf(lake).getCenter(new THREE.Vector3()).x : base.x, lakeY - 0.05, lake ? boxOf(lake).getCenter(new THREE.Vector3()).z : base.z);
   group.add(water);
 
-  const stone = track(new THREE.MeshStandardMaterial({ color: 0x6f7480, roughness: 0.95, metalness: 0 }));
+  // the small islands wear her own rock material, so they read as more of hers
+  const stone = Array.isArray(mine.material) ? mine.material[0] : mine.material;
   const ink = track(new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.9 }));
   const figureGeo = track(figureGeometry());
 
@@ -332,7 +346,8 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   const FIELD_FAR = 2200;
   const fieldCenter = lake ? boxOf(lake).getCenter(new THREE.Vector3()) : base.clone();
   const islandBoxes = islands.map(boxOf);
-  const nearStones = new THREE.InstancedMesh(track(islandGeometry(31, 1.25, 0.8)), stone, FIELD_NEAR);
+  const nearStones = new THREE.InstancedMesh(track(islandGeometry(31, 2.4, 1.4)), stone, FIELD_NEAR);
+  const farStones = new THREE.InstancedMesh(track(lowIslandGeometry(43, 2.6, 1.2)), stone, FIELD_FAR);
   const figures = new THREE.InstancedMesh(figureGeo, ink, FIELD_NEAR + people.length);
   const lightPos = [];
   const lightReveal = [];
@@ -350,8 +365,9 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     q.setFromAxisAngle(up, r() * Math.PI * 2);
     if (withStone) {
       const k = 0.7 + r() * 0.6;
-      m.compose(p.clone().setY(lakeY - 0.1), q, sc.set(k, 1, k));
+      m.compose(p.clone().setY(lakeY - 0.15), q, sc.set(k, 1, k));
       nearStones.setMatrixAt(si, m);
+      p.y = lakeY + 0.3;
     }
     m.compose(p, q, sc.set(1, 1, 1));
     figures.setMatrixAt(fi++, m);
@@ -363,6 +379,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   }
   people.forEach((p) => addPerson(p, false));
   let si = 0;
+  let fsi = 0;
   for (let i = 0; i < FIELD_NEAR + FIELD_FAR; i++) {
     const near = i < FIELD_NEAR;
     const d = near ? 150 + Math.sqrt(r()) * 200 : 350 + Math.pow(r(), 0.8) * (MAX_D - 350);
@@ -372,17 +389,23 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     if (near) {
       addPerson(pos.clone(), true, si++);
     } else {
-      lightPos.push(pos.x, pos.y + 1.2, pos.z);
+      q.setFromAxisAngle(up, r() * Math.PI * 2);
+      const k = 0.6 + r() * 0.9;
+      m.compose(pos.clone().setY(lakeY - 0.15), q, sc.set(k, 1, k));
+      farStones.setMatrixAt(fsi++, m);
+      lightPos.push(pos.x, lakeY + 1.5, pos.z);
       lightReveal.push(revealFor(pos.distanceTo(base)));
       lightPhase.push(r());
       lightSize.push(0.7 + r() * 0.6);
     }
   }
   nearStones.count = si;
+  farStones.count = fsi;
   figures.count = fi;
   nearStones.instanceMatrix.needsUpdate = true;
+  farStones.instanceMatrix.needsUpdate = true;
   figures.instanceMatrix.needsUpdate = true;
-  group.add(nearStones, figures);
+  group.add(nearStones, farStones, figures);
 
   const lightGeo = track(new THREE.BufferGeometry());
   lightGeo.setAttribute('position', new THREE.Float32BufferAttribute(lightPos, 3));
@@ -464,22 +487,70 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   const fog = new THREE.FogExp2(0x04050a, 0.03);
   scene.fog = fog;
 
-  // The slab that carries the visitor: a piece of sand-coloured stone under
-  // their feet, which appears as it starts to rise.
-  const slab = new THREE.Mesh(
-    track(islandGeometry(7, 1.1, 0.6)),
-    track(new THREE.MeshStandardMaterial({ color: 0x8a8377, roughness: 1 }))
-  );
-  slab.visible = false;
-  group.add(slab);
-  const slabStart = new THREE.Vector3();
-  let slabSet = false;
-  const SLAB_RADIUS = 0.7;
   const awayFromNeighbour = new THREE.Vector3(base.x - neighbourSpot.x, 0, base.z - neighbourSpot.z).normalize();
   const RISE_H = 46;
   const RISE_D = 22;
   const offset = new THREE.Vector3();
-  const portalPosition = base.clone().add(new THREE.Vector3(1.25, 1.25, 0).addScaledVector(awayFromNeighbour, 1.2));
+
+  // Her island itself rises, with the visitor on it. It is moved in its
+  // parent's space so its own transform from Unity is kept.
+  const mineWorld = mine.getWorldPosition(new THREE.Vector3());
+  const mineLocal = mine.position.clone();
+
+  // Where on her island one can stand: a grid of its footprint, worked out
+  // once from its triangles (raycasting a mesh this detailed every frame
+  // would be too slow, above all on a headset). The visitor is "at the
+  // shore" when open water is within a couple of metres.
+  const CELL = 0.75;
+  const gx0 = mineBox.min.x;
+  const gz0 = mineBox.min.z;
+  const GW = Math.ceil((mineBox.max.x - gx0) / CELL) + 1;
+  const GH = Math.ceil((mineBox.max.z - gz0) / CELL) + 1;
+  const land = new Uint8Array(GW * GH);
+  {
+    const g = mine.geometry;
+    const pa = g.attributes.position;
+    const idx = g.index;
+    const triCount = idx ? idx.count / 3 : pa.count / 3;
+    const A = new THREE.Vector3();
+    const B = new THREE.Vector3();
+    const C = new THREE.Vector3();
+    const vi = (i) => (idx ? idx.getX(i) : i);
+    for (let n = 0; n < triCount; n++) {
+      A.fromBufferAttribute(pa, vi(n * 3)).applyMatrix4(mine.matrixWorld);
+      B.fromBufferAttribute(pa, vi(n * 3 + 1)).applyMatrix4(mine.matrixWorld);
+      C.fromBufferAttribute(pa, vi(n * 3 + 2)).applyMatrix4(mine.matrixWorld);
+      if (Math.max(A.y, B.y, C.y) < lakeY) continue; // under water
+      const x0 = Math.floor((Math.min(A.x, B.x, C.x) - gx0) / CELL);
+      const x1 = Math.floor((Math.max(A.x, B.x, C.x) - gx0) / CELL);
+      const z0 = Math.floor((Math.min(A.z, B.z, C.z) - gz0) / CELL);
+      const z1 = Math.floor((Math.max(A.z, B.z, C.z) - gz0) / CELL);
+      for (let x = Math.max(x0, 0); x <= Math.min(x1, GW - 1); x++) {
+        for (let z = Math.max(z0, 0); z <= Math.min(z1, GH - 1); z++) land[z * GW + x] = 1;
+      }
+    }
+  }
+  const cellAt = (x, z) => {
+    const i = Math.floor((x - gx0) / CELL);
+    const j = Math.floor((z - gz0) / CELL);
+    if (i < 0 || j < 0 || i >= GW || j >= GH) return 0;
+    return land[j * GW + i];
+  };
+  const SHORE = 1.0;
+  const atShore = (x, z) => {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      if (!cellAt(x + Math.cos(a) * SHORE, z + Math.sin(a) * SHORE)) return true;
+    }
+    return false;
+  };
+  let lastX = base.x;
+  let lastZ = base.z;
+  let riseAt = null; // when the island starts to rise
+
+  // The way back: a quiet glass bead on her island near where the visitor
+  // arrived, riding up with it.
+  const portalPosition = base.clone().add(new THREE.Vector3(1.6, 0.9, 0).addScaledVector(awayFromNeighbour, 1.4));
 
   let t = 0;
   let lastLift = 0;
@@ -513,16 +584,12 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
       if (camera) camera.getWorldPosition(camPos);
       waterUniforms.uCam.value.copy(camPos);
 
-      const rise = smooth(clamp01((t - RISE_START) / RISE_DURATION));
+      if (riseAt === null && atShore(playerX - offset.x, playerZ - offset.z)) riseAt = t;
+      const rise = riseAt === null ? 0 : smooth(clamp01((t - riseAt) / RISE_DURATION));
       offset.copy(awayFromNeighbour).multiplyScalar(rise * RISE_D).setY(rise * RISE_H);
       portals.position.copy(offset);
-      if (rise > 0 && !slabSet) {
-        // it rises from wherever the visitor is standing
-        slabStart.set(playerX, groundY - 0.1, playerZ);
-        slabSet = true;
-      }
-      slab.visible = slabSet;
-      if (slabSet) slab.position.copy(slabStart).add(offset);
+      if (mine.parent) mine.position.copy(mine.parent.worldToLocal(mineWorld.clone().add(offset)));
+      else mine.position.copy(mineLocal).add(offset);
 
       // once above the rocks: the neighbour, then the thread
       const nb = smooth(clamp01((offset.y - 8) / 3));
@@ -549,34 +616,21 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
       const target = Math.min(speed / 1.6, 1) * 0.75;
       vignetteUniforms.uStrength.value += (target - vignetteUniforms.uStrength.value) * Math.min(delta * 3, 1);
     },
-    // Keep the visitor on their island (an oval a little inside its rocks),
-    // carried with it as it rises.
+    // Keep the visitor on their island (they can walk to the water's edge,
+    // not into it), carried with it as it rises.
     resolveCollision(playerRig) {
-      if (slabSet) {
-        // on the rising slab: ride along with it, and stay on it
-        const cx = slabStart.x + offset.x;
-        const cz = slabStart.z + offset.z;
-        const dx = playerRig.position.x + (offset.x - carried.x) - cx;
-        const dz = playerRig.position.z + (offset.z - carried.z) - cz;
-        const d = Math.hypot(dx, dz);
-        const k = d > SLAB_RADIUS ? SLAB_RADIUS / d : 1;
-        playerRig.position.x = cx + dx * k;
-        playerRig.position.z = cz + dz * k;
-      } else {
-        // on her island's sand: an oval a little inside its rocks
-        const cx = mineCenter.x;
-        const cz = mineCenter.z;
-        const rx = mineHalf.x * 0.8;
-        const rz = mineHalf.z * 0.8;
-        const nx = (playerRig.position.x - cx) / rx;
-        const nz = (playerRig.position.z - cz) / rz;
-        const k = Math.hypot(nx, nz);
-        if (k > 1) {
-          playerRig.position.x = cx + (nx / k) * rx;
-          playerRig.position.z = cz + (nz / k) * rz;
-        }
-      }
+      playerRig.position.x += offset.x - carried.x;
+      playerRig.position.z += offset.z - carried.z;
+      lastX += offset.x - carried.x;
+      lastZ += offset.z - carried.z;
       carried.copy(offset);
+      if (cellAt(playerRig.position.x - offset.x, playerRig.position.z - offset.z)) {
+        lastX = playerRig.position.x;
+        lastZ = playerRig.position.z;
+      } else {
+        playerRig.position.x = lastX;
+        playerRig.position.z = lastZ;
+      }
       playerRig.position.y = groundY + offset.y;
       playerX = playerRig.position.x;
       playerZ = playerRig.position.z;
@@ -584,6 +638,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     dispose() {
       vignetteParent?.remove(vignette);
       portals.position.set(0, 0, 0);
+      mine.position.copy(mineLocal);
       if (scene.fog === fog) scene.fog = null;
       disposables.forEach((d) => d.dispose?.());
     },
