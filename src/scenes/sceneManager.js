@@ -191,6 +191,19 @@ function findReturnTrigger(levelId, root) {
   return { position: found.getWorldPosition(new THREE.Vector3()), radius: rule.radius };
 }
 
+// Each hub crystal's glow, matched by eye to how the crystal actually looks
+// in the hub (its texture under the hub's light, P3 after its deep-blue
+// recolour). P6's crystal is near black, so its halo is a dark smoke.
+const CRYSTAL_GLOW = {
+  p1: { color: 0xf0487e }, // red crystal, pink-red
+  p2: { color: 0x9b63c8 }, // purple with a gold crown
+  p3: { color: 0x3d63e6 }, // deep blue
+  p4: { color: 0xf03cc4 }, // magenta
+  p5: { color: 0xa98be0 }, // lavender amethyst
+  p6: { color: 0x1c1d21, dark: true }, // black
+  p7: { color: 0x2ec48f }, // emerald
+};
+
 export class SceneManager {
   constructor({ scene, playerRig }) {
     this.scene = scene;
@@ -403,6 +416,7 @@ export class SceneManager {
 
     const crystalPositions = new Map();
     const crystalBounds = new Map();
+    const crystalColours = new Map();
     if (level.isHub) {
       const crystals = findCrystalNodes(root);
       if (crystals.length > 0) {
@@ -413,12 +427,18 @@ export class SceneManager {
           // so a sphere around it covers every turn)
           crystalBounds.set(crystal.name.toLowerCase(), new THREE.Box3().setFromObject(crystal).getBoundingSphere(new THREE.Sphere()));
         });
+
         // P3's crystal takes the deep blue of her night sea.
         root.getObjectByName('p3_1')?.traverse?.((o) => {
           if (!o.isMesh) return;
           o.material = o.material.clone();
           o.material.color.setHex(0x1a3576);
           o.material.emissive.setHex(0x050f30);
+        });
+        // each crystal's glow takes the colour the crystal itself shows
+        crystals.forEach((crystal) => {
+          const id = crystal.name.toLowerCase().replace(/_\d+$/, '');
+          if (CRYSTAL_GLOW[id]) crystalColours.set(crystal.name.toLowerCase(), CRYSTAL_GLOW[id]);
         });
       } else {
         console.warn('[SceneManager] No p1..p7 crystal nodes found in hub scene, skipping rotation.');
@@ -431,7 +451,7 @@ export class SceneManager {
     await applyEnvironment(this.scene, level);
     if (token !== this._loadToken) return;
 
-    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds);
+    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds, crystalColours);
     this.current = level.id;
     if (this.onLevelChange) this.onLevelChange(level, spawn, { light: primaryLight, bbox: bboxInfo });
   }
@@ -468,7 +488,7 @@ export class SceneManager {
   // crystal prop (Ruby for P1, Orange Citrine for P2, ...) - so the portal
   // marker wraps that crystal in place instead of laying portals out on a
   // synthetic circle.
-  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null, crystalBounds = new Map()) {
+  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null, crystalBounds = new Map(), crystalColours = new Map()) {
     const eyeHeight = spawn.position.y + 1.2;
     if (level.isHub) {
       const others = this.levels.filter((l) => !l.isHub);
@@ -484,7 +504,8 @@ export class SceneManager {
           y = eyeHeight;
           z = spawn.position.z - Math.cos(angle) * radius;
         }
-        const portal = createPortal(target.title, target.color, 0.4);
+        const shown = crystalColours.get(target.id);
+        const portal = createPortal(target.title, shown?.color ?? target.color, 0.4, shown?.dark ? { smoke: true, glowOpacity: 0.55, emissiveIntensity: 0 } : {});
         portal.position.set(x, y, z);
         portal.lookAt(new THREE.Vector3(spawn.position.x, y, spawn.position.z));
         portal.userData.targetLevelId = target.id;

@@ -22,7 +22,9 @@ export function makeGlowTexture() {
 // content) instead of a separate high-contrast ring - just enough presence
 // to signal "interactive" without competing with the scene it's marking.
 export function createPortal(label, color = 0xffffff, radius = 0.55, options = {}) {
-  const { emissiveIntensity = 0.35, opacity = 0.3, glowOpacity = 0.5 } = options;
+  // smoke: for a dark crystal, a light glow would not match it, so the
+  // halo is a soft dark haze drawn over the scene instead of added light
+  const { emissiveIntensity = 0.35, opacity = 0.3, glowOpacity = 0.5, smoke = false } = options;
   const group = new THREE.Group();
   group.name = `portal-${label}`;
 
@@ -54,7 +56,7 @@ export function createPortal(label, color = 0xffffff, radius = 0.55, options = {
       transparent: true,
       opacity: glowOpacity,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: smoke ? THREE.NormalBlending : THREE.AdditiveBlending,
     })
   );
   glow.scale.setScalar(radius * 3.2);
