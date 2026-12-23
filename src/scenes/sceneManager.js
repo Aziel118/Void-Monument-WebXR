@@ -276,7 +276,7 @@ export class SceneManager {
       ? { center: spawnTransform ? spawnTransform.position.clone() : new THREE.Vector3(), radius: 20 }
       : { center: bbox.getCenter(new THREE.Vector3()), radius: bbox.getSize(new THREE.Vector3()).length() / 2 };
 
-    const spawn = spawnTransform || {
+    let spawn = spawnTransform || {
       position: new THREE.Vector3(level.spawn[0], level.spawn[1], level.spawn[2]),
       forward: new THREE.Vector3(0, 0, -1),
     };
@@ -355,6 +355,8 @@ export class SceneManager {
 
         const islands = createIslandsOfLight({ scene: this.scene, portals: this.portals, spawn: spawn.position, root });
         if (islands) {
+          const look = islands.faceTarget.clone().sub(spawn.position).setY(0).normalize();
+          spawn = { position: spawn.position, forward: look };
           this.content.add(islands.object3D);
           this._activeEffects.push(islands);
           // the way back: a quiet glass bead on her island, riding up with it

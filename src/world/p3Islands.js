@@ -507,19 +507,22 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   );
   group.add(theirGlow);
 
-  // The red thread, from the visitor's hand to the neighbour's phone.
-  const THREAD_SEGMENTS = 64;
-  const threadPoints = new Float32Array((THREAD_SEGMENTS + 1) * 3);
-  const threadGeo = track(new THREE.BufferGeometry());
-  threadGeo.setAttribute('position', new THREE.BufferAttribute(threadPoints, 3));
-  const thread = new THREE.Line(threadGeo, track(new THREE.LineBasicMaterial({ color: THREAD_RED, transparent: true, opacity: 0.95 })));
-  const halo = new THREE.Line(
-    threadGeo,
-    track(new THREE.LineBasicMaterial({ color: THREAD_RED, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending }))
+  // The red thread, from just in front of the visitor to the neighbour's
+  // phone: a real cord with thickness (a 1-pixel line all but disappears in
+  // a headset), unlit so it stays red in the dark, with a faint glow around it.
+  const THREAD_SEGMENTS = 48;
+  const threadCurvePoints = Array.from({ length: THREAD_SEGMENTS + 1 }, () => new THREE.Vector3());
+  const threadCurve = new THREE.CatmullRomCurve3(threadCurvePoints);
+  const threadMat = track(new THREE.MeshBasicMaterial({ color: THREAD_RED }));
+  const haloMat = track(
+    new THREE.MeshBasicMaterial({ color: THREAD_RED, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending })
   );
+  const thread = new THREE.Mesh(new THREE.BufferGeometry(), threadMat);
+  const halo = new THREE.Mesh(new THREE.BufferGeometry(), haloMat);
   thread.frustumCulled = halo.frustumCulled = false;
   thread.visible = halo.visible = false;
   group.add(thread, halo);
+  disposables.push({ dispose: () => (thread.geometry.dispose(), halo.geometry.dispose()) });
 
   // Comfort vignette while the island moves.
   const vignetteUniforms = { uStrength: { value: 0 } };
@@ -558,6 +561,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   let lastX = base.x;
   let lastZ = base.z;
   let shoreAt = null; // when the visitor first reaches the water's edge
+  const TRIGGER_DISTANCE = 2.0;
   let riseAt = null; // when the island starts to rise
 
   // The way back: a quiet glass bead on her island near where the visitor
@@ -567,19 +571,20 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   let t = 0;
   let lastLift = 0;
   const hand = new THREE.Vector3();
+  const look = new THREE.Vector3();
   const tmp = new THREE.Vector3();
   const camPos = new THREE.Vector3();
 
   function writeThread(drawn, sag) {
     for (let i = 0; i <= THREAD_SEGMENTS; i++) {
       const u = (i / THREAD_SEGMENTS) * drawn;
-      tmp.lerpVectors(hand, theirPhone, u);
-      tmp.y -= Math.sin(Math.PI * u) * sag;
-      threadPoints[i * 3] = tmp.x;
-      threadPoints[i * 3 + 1] = tmp.y;
-      threadPoints[i * 3 + 2] = tmp.z;
+      threadCurvePoints[i].lerpVectors(hand, theirPhone, u);
+      threadCurvePoints[i].y -= Math.sin(Math.PI * u) * sag;
     }
-    threadGeo.attributes.position.needsUpdate = true;
+    thread.geometry.dispose();
+    halo.geometry.dispose();
+    thread.geometry = new THREE.TubeGeometry(threadCurve, THREAD_SEGMENTS, 0.01, 6, false);
+    halo.geometry = new THREE.TubeGeometry(threadCurve, THREAD_SEGMENTS, 0.026, 6, false);
   }
 
   const carried = new THREE.Vector3();
@@ -588,6 +593,8 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   return {
     object3D: group,
     portalPosition,
+    // the view on arrival looks out at the neighbour's island
+    faceTarget: isletCenter.clone().setY(lakeY + 1.2),
     update(delta, raycaster, camera) {
       t += delta;
       if (scene.fog !== fog) scene.fog = fog;
@@ -598,7 +605,9 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
       // at the water's edge: the thread runs out to the neighbour, and then
       // the island begins to rise
-      if (shoreAt === null && atShore(playerX - offset.x, playerZ - offset.z)) shoreAt = t;
+      // (only at the stretch of shore facing them, so stepping about
+      // elsewhere on the island doesn't set it off)
+      if (shoreAt === null && Math.hypot(playerX - shorePoint.x, playerZ - shorePoint.z) < TRIGGER_DISTANCE) shoreAt = t;
       if (shoreAt !== null && riseAt === null && t - shoreAt > 4.5) riseAt = t;
       const rise = riseAt === null ? 0 : smooth(clamp01((t - riseAt) / RISE_DURATION));
       offset.copy(awayFromNeighbour).multiplyScalar(rise * RISE_D).setY(rise * RISE_H);
@@ -608,7 +617,17 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
       theirGlow.material.opacity = 1;
 
-      hand.set(playerX + 0.22, groundY + offset.y + 1.15, playerZ - 0.35);
+      // the thread starts a little in front of the visitor, at chest height
+      if (camera) {
+        camera.getWorldDirection(look);
+        look.y = 0;
+        if (look.lengthSq() < 1e-6) look.set(0, 0, -1);
+        look.normalize();
+        hand.copy(camPos).addScaledVector(look, 0.7);
+        hand.y -= 0.45;
+      } else {
+        hand.set(playerX, groundY + offset.y + 1.15, playerZ);
+      }
       const drawn = shoreAt === null ? 0 : smooth(clamp01((t - shoreAt) / 3.5));
       thread.visible = halo.visible = drawn > 0;
       if (drawn > 0) writeThread(drawn, 0.6 * (1 - rise));
