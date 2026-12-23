@@ -4,72 +4,169 @@ import * as THREE from 'three';
 // once and reused across every eye - matching the project's other
 // procedural-canvas-texture props (portal glow, P7's wood floor).
 let eyeballTexture = null;
+// A whole-sphere eyeball, painted once: first a "front view" disc (pupil,
+// fibrous grey-brown iris, dark limbal ring, white sclera reddening toward
+// the back, capillaries branching in from behind), then unwrapped onto the
+// sphere's equirectangular UVs so nothing stretches. The iris sits on the
+// sphere's local +X, as the orientation code below expects.
 function makeEyeballTexture() {
   if (eyeballTexture) return eyeballTexture;
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const cx = size / 2;
-  const cy = size / 2;
+  const F = 1024;
+  const R = F / 2;
+  const front = document.createElement('canvas');
+  front.width = front.height = F;
+  const ctx = front.getContext('2d');
+  const rand = (a, b) => a + Math.random() * (b - a);
+  // radius on the disc is proportional to the angle from the iris axis
+  const IRIS = 0.53 / Math.PI; // ~30 degrees
+  const PUPIL = 0.19 / Math.PI;
 
-  ctx.fillStyle = '#f2e6d8';
-  ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(157, 0, 0, 0.35)';
-  ctx.lineWidth = 1.2;
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + i * 0.37;
-    const r0 = size * 0.16;
-    const r1 = size * 0.46;
-    const wob = ((i % 3) - 1) * 0.25;
+  // sclera: clean white in front, flushed pink-red toward the back
+  const sclera = ctx.createRadialGradient(R, R, 0, R, R, R);
+  sclera.addColorStop(0, '#f4efea');
+  sclera.addColorStop(0.42, '#efe6df');
+  sclera.addColorStop(0.62, '#e8cfc6');
+  sclera.addColorStop(0.8, '#d79b8f');
+  sclera.addColorStop(1, '#b8574c');
+  ctx.fillStyle = sclera;
+  ctx.fillRect(0, 0, F, F);
+  // faint mottling
+  for (let i = 0; i < 900; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r = Math.sqrt(Math.random()) * R;
+    ctx.fillStyle = `rgba(${r > R * 0.55 ? '170,60,50' : '200,170,160'},${rand(0.03, 0.08)})`;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    ctx.quadraticCurveTo(
-      cx + Math.cos(a + wob) * ((r0 + r1) / 2),
-      cy + Math.sin(a + wob) * ((r0 + r1) / 2),
-      cx + Math.cos(a) * r1,
-      cy + Math.sin(a) * r1
-    );
-    ctx.stroke();
+    ctx.arc(R + Math.cos(a) * r, R + Math.sin(a) * r, rand(4, 22), 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  const irisR = size * 0.27;
-  const irisGrad = ctx.createRadialGradient(cx, cy, irisR * 0.1, cx, cy, irisR);
-  irisGrad.addColorStop(0, '#5a0a0a');
-  irisGrad.addColorStop(0.55, '#8f1414');
-  irisGrad.addColorStop(1, '#3a0505');
-  ctx.fillStyle = irisGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
+  // capillaries: branching walks from the back in toward the iris
+  const vein = (x, y, ang, width, depth) => {
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * irisR * 0.25, cy + Math.sin(a) * irisR * 0.25);
-    ctx.lineTo(cx + Math.cos(a) * irisR * 0.95, cy + Math.sin(a) * irisR * 0.95);
+    ctx.moveTo(x, y);
+    let len = 0;
+    const steps = Math.floor(rand(10, 22));
+    for (let k = 0; k < steps; k++) {
+      ang += rand(-0.45, 0.45);
+      // drift toward the centre
+      const toC = Math.atan2(R - y, R - x);
+      ang += Math.atan2(Math.sin(toC - ang), Math.cos(toC - ang)) * 0.18;
+      const st = rand(6, 14);
+      x += Math.cos(ang) * st;
+      y += Math.sin(ang) * st;
+      len += st;
+      ctx.lineTo(x, y);
+      if (Math.hypot(x - R, y - R) < R * IRIS * 1.08) break;
+      if (depth < 3 && Math.random() < 0.13) {
+        ctx.strokeStyle = `rgba(150,18,22,${0.75 - depth * 0.15})`;
+        ctx.lineWidth = width;
+        ctx.stroke();
+        vein(x, y, ang + rand(-1, 1), width * 0.6, depth + 1);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+      }
+    }
+    ctx.strokeStyle = `rgba(150,18,22,${0.75 - depth * 0.15})`;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.stroke();
+  };
+  for (let i = 0; i < 46; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r = R * rand(0.72, 0.98);
+    vein(R + Math.cos(a) * r, R + Math.sin(a) * r, a + Math.PI + rand(-0.4, 0.4), rand(1.2, 3.2), 0);
   }
 
-  ctx.fillStyle = '#0a0505';
+  // iris: dark limbal edge, grey-blue outer, warm brown collarette, fibres
+  const ir = R * IRIS;
+  const pr = R * PUPIL;
+  const iris = ctx.createRadialGradient(R, R, pr, R, R, ir);
+  iris.addColorStop(0, '#4a3420');
+  iris.addColorStop(0.28, '#6e5434');
+  iris.addColorStop(0.45, '#6d6a66');
+  iris.addColorStop(0.85, '#5c636b');
+  iris.addColorStop(1, '#2b2e33');
+  ctx.fillStyle = iris;
   ctx.beginPath();
-  ctx.arc(cx, cy, irisR * 0.42, 0, Math.PI * 2);
+  ctx.arc(R, R, ir, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 520; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r0 = pr * rand(1, 1.15);
+    const r1 = ir * rand(0.7, 0.98);
+    const bend = rand(-0.08, 0.08);
+    ctx.strokeStyle = Math.random() < 0.5 ? `rgba(220,210,190,${rand(0.05, 0.16)})` : `rgba(30,24,18,${rand(0.08, 0.22)})`;
+    ctx.lineWidth = rand(0.8, 2.2);
+    ctx.beginPath();
+    ctx.moveTo(R + Math.cos(a) * r0, R + Math.sin(a) * r0);
+    ctx.quadraticCurveTo(R + Math.cos(a + bend) * (r0 + r1) / 2, R + Math.sin(a + bend) * (r0 + r1) / 2, R + Math.cos(a) * r1, R + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+  const limbus = ctx.createRadialGradient(R, R, ir * 0.86, R, R, ir * 1.05);
+  limbus.addColorStop(0, 'rgba(20,22,26,0)');
+  limbus.addColorStop(0.7, 'rgba(20,22,26,0.7)');
+  limbus.addColorStop(1, 'rgba(20,22,26,0)');
+  ctx.fillStyle = limbus;
+  ctx.beginPath();
+  ctx.arc(R, R, ir * 1.05, 0, Math.PI * 2);
+  ctx.fill();
+  const pupil = ctx.createRadialGradient(R, R, pr * 0.8, R, R, pr * 1.12);
+  pupil.addColorStop(0, '#050505');
+  pupil.addColorStop(1, 'rgba(5,5,5,0)');
+  ctx.fillStyle = pupil;
+  ctx.beginPath();
+  ctx.arc(R, R, pr * 1.12, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath();
-  ctx.arc(cx - irisR * 0.32, cy - irisR * 0.32, irisR * 0.14, 0, Math.PI * 2);
-  ctx.fill();
-
-  eyeballTexture = new THREE.CanvasTexture(canvas);
+  // unwrap the disc onto the sphere (three's SphereGeometry: u = phi / 2pi,
+  // v = theta / pi; direction x = -cos(phi) sin(theta), y = cos(theta),
+  // z = sin(phi) sin(theta)); the iris axis is +X.
+  const W = 1024;
+  const H = 512;
+  const src = ctx.getImageData(0, 0, F, F).data;
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const octx = out.getContext('2d');
+  const img = octx.createImageData(W, H);
+  for (let j = 0; j < H; j++) {
+    const theta = ((j + 0.5) / H) * Math.PI;
+    const st = Math.sin(theta);
+    const y = Math.cos(theta);
+    for (let i = 0; i < W; i++) {
+      const phi = ((i + 0.5) / W) * Math.PI * 2;
+      const x = -Math.cos(phi) * st;
+      const z = Math.sin(phi) * st;
+      const ang = Math.acos(Math.max(-1, Math.min(1, x)));
+      const around = Math.atan2(y, z);
+      const rr = (ang / Math.PI) * (R - 1);
+      const sx = Math.round(R + Math.cos(around) * rr);
+      const sy = Math.round(R - Math.sin(around) * rr);
+      const si = (sy * F + sx) * 4;
+      const di = (j * W + i) * 4;
+      img.data[di] = src[si];
+      img.data[di + 1] = src[si + 1];
+      img.data[di + 2] = src[si + 2];
+      img.data[di + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  eyeballTexture = new THREE.CanvasTexture(out);
   eyeballTexture.colorSpace = THREE.SRGBColorSpace;
+  eyeballTexture.anisotropy = 8;
   return eyeballTexture;
+}
+
+// A wet eyeball surface: the texture under a clear, glossy coat.
+function eyeballMaterial() {
+  return new THREE.MeshPhysicalMaterial({
+    map: makeEyeballTexture(),
+    roughness: 0.42,
+    clearcoat: 1,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.2,
+  });
 }
 
 const SHARD_MATERIAL_NAME = 'cube';
@@ -139,11 +236,7 @@ export function replaceConeShardsWithEyeballs(root, classified) {
   if (!onCone || onCone.length === 0) return null;
 
   const geometry = new THREE.SphereGeometry(1, 16, 12);
-  const material = new THREE.MeshStandardMaterial({
-    map: makeEyeballTexture(),
-    roughness: 0.15,
-    metalness: 0,
-  });
+  const material = eyeballMaterial();
   const instanced = new THREE.InstancedMesh(geometry, material, onCone.length);
   instanced.name = 'p1-eyeball-field';
 
@@ -568,68 +661,156 @@ export function applyBloodSurface(root) {
 // - "the whole tone is grey", oppressive, hard to breathe, with mist;
 // - masks left only the eyes showing: eyes everywhere, watching you, and
 //   you watching them back ("spy"); her drawing is full of loose eyes,
-//   eyeball webcams on stands, box cameras, and a puppet on strings;
+//   eyeball webcams on stands and box cameras;
 // - the eyes are joined by blood vessels, "the web between people": soft,
 //   elastic and strong, yet fragile, and once one snaps it cannot go on.
 
-function drawnEyeTexture() {
-  const W = 256;
-  const H = 128;
+// Living tissue for the vessels: a wet pink-red membrane laced with darker,
+// raised capillaries (painted procedurally, tiling along the tube).
+let tissueMaps = null;
+function makeTissueMaps() {
+  if (tissueMaps) return tissueMaps;
+  const W = 512;
+  const H = 256;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const colour = document.createElement('canvas');
+  const bump = document.createElement('canvas');
+  colour.width = bump.width = W;
+  colour.height = bump.height = H;
+  const c = colour.getContext('2d');
+  const b = bump.getContext('2d');
+  c.fillStyle = '#b8584c';
+  c.fillRect(0, 0, W, H);
+  b.fillStyle = '#404040';
+  b.fillRect(0, 0, W, H);
+  // soft, lumpy membrane: light and dark blotches, drawn wrapped so it tiles
+  const wrapped = (fn) => { for (const dx of [-W, 0, W]) for (const dy of [-H, 0, H]) fn(dx, dy); };
+  for (let i = 0; i < 260; i++) {
+    const x = rand(0, W);
+    const y = rand(0, H);
+    const r = rand(8, 40);
+    const light = Math.random() < 0.5;
+    wrapped((dx, dy) => {
+      const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+      g.addColorStop(0, light ? 'rgba(236,160,140,0.35)' : 'rgba(120,30,30,0.25)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+      const gb = b.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+      gb.addColorStop(0, light ? 'rgba(120,120,120,0.5)' : 'rgba(20,20,20,0.4)');
+      gb.addColorStop(1, 'rgba(0,0,0,0)');
+      b.fillStyle = gb;
+      b.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+    });
+  }
+  // capillaries: branching dark red lines, raised in the bump map
+  const vein = (x, y, ang, w, depth) => {
+    const pts = [[x, y]];
+    const steps = Math.floor(rand(8, 18));
+    for (let k = 0; k < steps; k++) {
+      ang += rand(-0.6, 0.6);
+      x += Math.cos(ang) * rand(6, 13);
+      y += Math.sin(ang) * rand(6, 13);
+      pts.push([x, y]);
+      if (depth < 3 && Math.random() < 0.16) vein(x, y, ang + rand(-1.2, 1.2), w * 0.6, depth + 1);
+    }
+    wrapped((dx, dy) => {
+      for (const [ctx, style, extra] of [
+        [c, `rgba(110,8,16,${0.9 - depth * 0.15})`, 0],
+        [c, `rgba(170,30,30,${0.5 - depth * 0.1})`, -w * 0.45],
+        [b, 'rgba(235,235,235,0.9)', 0],
+      ]) {
+        ctx.beginPath();
+        pts.forEach(([px, py], i) => (i ? ctx.lineTo(px + dx, py + dy) : ctx.moveTo(px + dx, py + dy)));
+        ctx.strokeStyle = style;
+        ctx.lineWidth = Math.max(0.6, w + extra);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+    });
+  };
+  for (let i = 0; i < 34; i++) vein(rand(0, W), rand(0, H), rand(0, Math.PI * 2), rand(2.5, 5.5), 0);
+  const map = new THREE.CanvasTexture(colour);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bumpMap = new THREE.CanvasTexture(bump);
+  for (const t of [map, bumpMap]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+  }
+  tissueMaps = { map, bumpMap };
+  return tissueMaps;
+}
+
+// An eye drawn in marker on white paper, cut out along its outline, in the
+// hand of the participant's own drawing: a wobbly almond, a ringed iris, a
+// dark pupil with a gap of light, a lash line under it.
+function paperEyeTexture(ink) {
+  const W = 512;
+  const H = 256;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
-  const almond = () => {
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const almond = (pad) => {
     ctx.beginPath();
-    ctx.moveTo(10, H / 2);
-    ctx.quadraticCurveTo(W / 2, -18, W - 10, H / 2);
-    ctx.quadraticCurveTo(W / 2, H + 18, 10, H / 2);
+    ctx.moveTo(pad, H / 2 + rand(-4, 4));
+    ctx.bezierCurveTo(W * 0.3, pad - 10, W * 0.7, pad - 6 + rand(-6, 6), W - pad, H / 2 + rand(-6, 6));
+    ctx.bezierCurveTo(W * 0.7, H - pad + 8, W * 0.3, H - pad + 6, pad, H / 2);
     ctx.closePath();
   };
-  ctx.save();
-  almond();
-  ctx.clip();
-  const g = ctx.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, W / 2);
-  g.addColorStop(0, '#f1ece6');
-  g.addColorStop(1, '#a99f98');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  // a few red threads in the white
-  ctx.strokeStyle = 'rgba(150,20,24,0.55)';
-  ctx.lineWidth = 1.2;
-  for (let i = 0; i < 9; i++) {
-    const side = i % 2 ? 14 : W - 14;
-    let x = side;
-    let y = H / 2 + (Math.random() - 0.5) * 40;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    for (let k = 0; k < 5; k++) {
-      x += (W / 2 - x) * 0.22 + (Math.random() - 0.5) * 6;
-      y += (Math.random() - 0.5) * 9;
-      ctx.lineTo(x, y);
-    }
+  // the paper, cut a little outside the line
+  ctx.fillStyle = '#f3f0ea';
+  almond(6);
+  ctx.fill();
+  // paper grain
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = `rgba(120,110,100,${rand(0.02, 0.06)})`;
+    ctx.fillRect(rand(0, W), rand(0, H), 2, 2);
+  }
+  // marker strokes: drawn twice, slightly off, like a real pen going over
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = ink;
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.globalAlpha = pass ? 0.55 : 0.95;
+    ctx.lineWidth = rand(9, 13);
+    almond(24 + pass * 3);
     ctx.stroke();
   }
-  ctx.fillStyle = '#3d3a36';
-  ctx.beginPath(); ctx.arc(W / 2, H / 2, 34, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#0c0b0b';
-  ctx.beginPath(); ctx.arc(W / 2, H / 2, 15, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath(); ctx.arc(W / 2 + 10, H / 2 - 11, 5, 0, Math.PI * 2); ctx.fill();
-  // upper lid shadow
-  const lid = ctx.createLinearGradient(0, 0, 0, H / 2);
-  lid.addColorStop(0, 'rgba(20,18,18,0.75)');
-  lid.addColorStop(1, 'rgba(20,18,18,0)');
-  ctx.fillStyle = lid;
-  ctx.fillRect(0, 0, W, H / 2);
-  ctx.restore();
-  // the ink line of the lids, as in her drawing
-  ctx.strokeStyle = '#1b1a1d';
-  ctx.lineWidth = 5;
-  almond();
+  const cx = W / 2 + rand(-30, 30);
+  const cy = H / 2 + rand(-6, 10);
+  const ir = rand(62, 78);
+  ctx.globalAlpha = 0.95;
+  ctx.lineWidth = rand(8, 11);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, ir, ir * rand(0.92, 1.05), rand(-0.2, 0.2), 0, Math.PI * 2);
   ctx.stroke();
+  ctx.fillStyle = '#141417';
+  ctx.beginPath();
+  ctx.ellipse(cx + rand(-6, 6), cy + rand(-4, 4), ir * 0.42, ir * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f3f0ea';
+  ctx.beginPath();
+  ctx.ellipse(cx + ir * 0.12, cy - ir * 0.14, ir * 0.11, ir * 0.08, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  // the heavy lower line under the eye, as she drew it
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = rand(10, 14);
+  ctx.beginPath();
+  ctx.moveTo(W * 0.28, H - 30);
+  ctx.quadraticCurveTo(W * 0.55, H - 12, W * 0.8, H - 38);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // keep only the cut-out paper
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = '#000';
+  almond(6);
+  ctx.fill();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -664,9 +845,17 @@ export function createWatchedRoom(root, classified, spawn) {
   const inRoom = (x, z) => x > floorBox.min.x + 1 && x < floorBox.max.x - 1 && z > floorBox.min.z + 1 && z < floorBox.max.z - 1;
 
   // --- loose eyes hanging in the mist, all turning to you, blinking ---
-  const eyeTex = drawnEyeTexture();
-  const eyeMat = new THREE.SpriteMaterial({ map: eyeTex, transparent: true, alphaTest: 0.02, fog: true });
-  disposables.push(eyeTex, eyeMat);
+  // eyes like the ones in her drawing: marker on paper, cut out
+  const paperEyes = ['#24345e', '#1a1a1e', '#4a3a6a'].map((ink) => {
+    const tex = paperEyeTexture(ink);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 });
+    disposables.push(tex, mat);
+    return mat;
+  });
+  const eyeGeo = new THREE.PlaneGeometry(1, 0.5, 6, 1);
+  // a slight bend, as paper has
+  { const pos = eyeGeo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setZ(i, -Math.pow(pos.getX(i) * 2, 2) * 0.05); eyeGeo.computeVertexNormals(); }
+  disposables.push(eyeGeo);
   const watchers = [];
   for (let tries = 0; watchers.length < 70 && tries < 2000; tries++) {
     const a = rand(0, Math.PI * 2);
@@ -675,17 +864,33 @@ export function createWatchedRoom(root, classified, spawn) {
     const z = coneCentre.z + Math.sin(a) * r;
     if (!inRoom(x, z)) continue;
     if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
-    const mesh = new THREE.Sprite(eyeMat);
-    const size = rand(0.28, 0.7);
+    const mesh = new THREE.Mesh(eyeGeo, paperEyes[watchers.length % paperEyes.length]);
+    const size = rand(0.3, 0.75);
     mesh.position.set(x, floorY + rand(1.0, 6.5), z);
-    mesh.scale.set(size, size * 0.5, 1);
+    mesh.scale.setScalar(size);
     group.add(mesh);
-    watchers.push({ mesh, size, base: mesh.position.y, phase: rand(0, 6), nextBlink: rand(1, 8), blink: 0 });
+    watchers.push({ mesh, size, base: mesh.position.y, phase: rand(0, 6), ease: rand(1.5, 3.5), tilt: rand(-0.25, 0.25) });
   }
 
   // --- the vessel web: soft red tubes from the eyes on the cone out to the
   //     eyes in the mist, and between them ---
-  const vesselMat = new THREE.MeshStandardMaterial({ color: 0x6e0a12, roughness: 0.35, emissive: 0x3a0306, emissiveIntensity: 1 });
+  const { map: tissueMap, bumpMap: tissueBump } = makeTissueMaps();
+  const vesselMat = new THREE.MeshPhysicalMaterial({
+    map: tissueMap,
+    bumpMap: tissueBump,
+    bumpScale: 2.2,
+    roughness: 0.38,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    emissive: 0x3a0306,
+    emissiveIntensity: 0.5,
+  });
+  // the tissue pattern keeps the same scale along every vessel, whatever its length
+  const tileAlong = (geo, length, radius) => {
+    const k = length / (2 * Math.PI * radius * 2);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * k);
+  };
   disposables.push(vesselMat);
   const coneEyes = (classified?.onCone ?? []).map((c) => c.pos);
   const vessels = [];
@@ -727,7 +932,10 @@ export function createWatchedRoom(root, classified, spawn) {
   const buildVessel = (v) => {
     if (v.mesh) { v.mesh.geometry.dispose(); group.remove(v.mesh); }
     const tension = THREE.MathUtils.clamp(v.push.length() / 1.1, 0, 1);
-    const geo = new THREE.TubeGeometry(curveFor(v), 28, 0.016 * (1 - tension * 0.55), 5, false);
+    const curve = curveFor(v);
+    const radius = 0.03 * (1 - tension * 0.55);
+    const geo = new THREE.TubeGeometry(curve, 32, radius, 8, false);
+    tileAlong(geo, curve.getLength(), 0.03);
     v.mesh = new THREE.Mesh(geo, vesselMat);
     group.add(v.mesh);
     v.dirty = false;
@@ -744,7 +952,7 @@ export function createWatchedRoom(root, classified, spawn) {
         const p = curve.getPoint(t);
         p.y -= Math.sin((i / 5) * Math.PI * 0.5) * 0.25 * v.snapped;
         return p;
-      })), 10, 0.014, 5, false);
+      })), 10, 0.026, 8, false);
     const g1 = half(0, k);
     const g2 = half(1, 1 - k);
     const m = new THREE.Group();
@@ -758,7 +966,7 @@ export function createWatchedRoom(root, classified, spawn) {
   const camBodyMat = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.6, metalness: 0.3 });
   const lensMat = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.05, metalness: 0.2 });
   const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const eyeBallMat = new THREE.MeshStandardMaterial({ map: makeEyeballTexture(), roughness: 0.15 });
+  const eyeBallMat = eyeballMaterial();
   disposables.push(camBodyMat, lensMat, ledMat, eyeBallMat);
   const trackers = [];
   const placeCamera = (x, z, h) => {
@@ -807,46 +1015,6 @@ export function createWatchedRoom(root, classified, spawn) {
     if (inRoom(x, z)) placeWebcam(x, z);
   }
 
-  // --- the puppet from her drawing: a small figure on strings ---
-  const inkMat = new THREE.MeshStandardMaterial({ color: 0x1e1d22, roughness: 0.8 });
-  const stringMat = new THREE.LineBasicMaterial({ color: 0x8f8f96, transparent: true, opacity: 0.7 });
-  disposables.push(inkMat, stringMat);
-  const puppet = new THREE.Group();
-  const bar = new THREE.Group();
-  const barA = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.035, 0.035), inkMat);
-  const barB = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.6), inkMat);
-  bar.add(barA, barB);
-  bar.position.y = 1.7;
-  const figure = new THREE.Group();
-  const limb = (len, r = 0.025) => new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), inkMat);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), inkMat);
-  head.position.y = 0.62;
-  const torso = limb(0.32, 0.04);
-  torso.position.y = 0.34;
-  const armL = limb(0.3); armL.position.set(-0.16, 0.36, 0); armL.rotation.z = 0.9;
-  const armR = limb(0.3); armR.position.set(0.16, 0.36, 0); armR.rotation.z = -0.9;
-  const legL = limb(0.34); legL.position.set(-0.07, 0, 0); legL.rotation.z = 0.15;
-  const legR = limb(0.34); legR.position.set(0.07, 0, 0); legR.rotation.z = -0.15;
-  figure.add(head, torso, armL, armR, legL, legR);
-  const stringGeo = new THREE.BufferGeometry();
-  const stringPts = new Float32Array(5 * 2 * 3);
-  stringGeo.setAttribute('position', new THREE.BufferAttribute(stringPts, 3));
-  const strings = new THREE.LineSegments(stringGeo, stringMat);
-  puppet.add(bar, figure, strings);
-  const puppetSpot = coneCentre.clone().add(new THREE.Vector3(3.2, 0, -3.4));
-  puppet.position.set(puppetSpot.x, floorY + 0.8, puppetSpot.z);
-  group.add(puppet);
-  const anchors = [
-    [barA, new THREE.Vector3(-0.45, 0, 0), armL, new THREE.Vector3(0, -0.15, 0)],
-    [barA, new THREE.Vector3(0.45, 0, 0), armR, new THREE.Vector3(0, -0.15, 0)],
-    [barB, new THREE.Vector3(0, 0, 0), head, new THREE.Vector3(0, 0.1, 0)],
-    [barB, new THREE.Vector3(0, 0, -0.3), legL, new THREE.Vector3(0, 0.12, 0)],
-    [barB, new THREE.Vector3(0, 0, 0.3), legR, new THREE.Vector3(0, 0.12, 0)],
-  ];
-  // a long thread from the bar up into the mist: someone else holds it
-  const holdGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.7, 0), new THREE.Vector3(0, 12, 0)]);
-  puppet.add(new THREE.Line(holdGeo, stringMat));
-
   // --- breathing mist ---
   const BASE_FOG = 0.05;
 
@@ -856,6 +1024,7 @@ export function createWatchedRoom(root, classified, spawn) {
   const lookM = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const UP = new THREE.Vector3(0, 1, 0);
+  const lookObj = new THREE.Object3D();
   let t = 0;
   let scene = null;
 
@@ -875,11 +1044,12 @@ export function createWatchedRoom(root, classified, spawn) {
 
       watchers.forEach((w) => {
         w.mesh.position.y = w.base + Math.sin(t * 0.4 + w.phase) * 0.08;
-        w.nextBlink -= delta;
-        if (w.nextBlink <= 0) { w.blink = 0.18; w.nextBlink = rand(2, 9); }
-        let open = 1;
-        if (w.blink > 0) { w.blink -= delta; open = Math.abs((w.blink / 0.18) * 2 - 1); }
-        w.mesh.scale.set(w.size, w.size * 0.5 * Math.max(0.05, open), 1);
+        // the paper turns to face you, a little loosely, as if hung on a thread
+        lookObj.position.copy(w.mesh.position);
+        lookObj.updateMatrixWorld();
+        lookObj.lookAt(eyePos);
+        lookObj.rotateZ(w.tilt + Math.sin(t * 0.7 + w.phase) * 0.06);
+        w.mesh.quaternion.slerp(lookObj.quaternion, 1 - Math.exp(-w.ease * delta));
       });
 
       trackers.forEach((c) => {
@@ -928,23 +1098,8 @@ export function createWatchedRoom(root, classified, spawn) {
         }
         if (v.dirty) buildVessel(v);
       });
-      vesselMat.emissiveIntensity = 0.8 + Math.sin(t * 2.2) * 0.35;
+      vesselMat.emissiveIntensity = 0.45 + Math.sin(t * 2.2) * 0.25; // a slow pulse
 
-      // the puppet hangs and sways; its strings follow its limbs
-      puppet.rotation.y = Math.sin(t * 0.3) * 0.5;
-      figure.rotation.z = Math.sin(t * 0.9) * 0.08;
-      armL.rotation.z = 0.9 + Math.sin(t * 1.3) * 0.35;
-      armR.rotation.z = -0.9 + Math.sin(t * 1.1 + 1) * 0.35;
-      legL.rotation.x = Math.sin(t * 0.8) * 0.3;
-      legR.rotation.x = -Math.sin(t * 0.8) * 0.3;
-      puppet.updateMatrixWorld(true);
-      const pInv = new THREE.Matrix4().copy(puppet.matrixWorld).invert();
-      anchors.forEach(([fromObj, fromLocal, toObj, toLocal], i) => {
-        const a = fromLocal.clone().applyMatrix4(fromObj.matrixWorld).applyMatrix4(pInv);
-        const b = toLocal.clone().applyMatrix4(toObj.matrixWorld).applyMatrix4(pInv);
-        stringPts.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6);
-      });
-      stringGeo.attributes.position.needsUpdate = true;
     },
     dispose() {
       disposables.forEach((d) => d.dispose());
