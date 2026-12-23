@@ -305,6 +305,87 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   moon.position.set(-40, 160, -30);
   group.add(moon, new THREE.HemisphereLight(0x4a5a80, 0x141822, 0.9));
 
+  // The night sky: deep at the top, a little paler toward the horizon, with
+  // a low moon in the direction its light comes from.
+  const moonDir = new THREE.Vector3(-0.42, 0.36, -0.83).normalize();
+  moon.position.copy(moonDir).multiplyScalar(200).add(base);
+  moon.target.position.copy(base);
+  group.add(moon.target);
+  const skyUniforms = { uMoon: { value: moonDir } };
+  const sky = new THREE.Mesh(
+    track(new THREE.SphereGeometry(450, 48, 24)), // inside the camera's far plane; it follows the camera
+    track(
+      new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `
+          uniform vec3 uMoon;
+          varying vec3 vDir;
+          void main() {
+            float h = clamp(vDir.y, -0.2, 1.0);
+            vec3 zenith = vec3(0.016, 0.026, 0.06);
+            vec3 horizon = vec3(0.09, 0.12, 0.2);
+            vec3 col = mix(horizon, zenith, pow(max(h, 0.0), 0.55));
+            float m = max(dot(normalize(vDir), uMoon), 0.0);
+            col += vec3(0.55, 0.6, 0.7) * smoothstep(0.9993, 0.9996, m);        // the disc
+            col += vec3(0.16, 0.19, 0.27) * pow(m, 120.0) + vec3(0.05, 0.06, 0.09) * pow(m, 12.0); // its halo
+            gl_FragColor = vec4(col, 1.0);
+          }`,
+      })
+    )
+  );
+  sky.renderOrder = -10;
+  sky.frustumCulled = false;
+  group.userData.sky = sky;
+  group.add(sky);
+
+  // A shimmer of moonlight on her lake: a thin layer just above its surface
+  // that lights up small ripples where they catch the moon.
+  if (lake) {
+    const lb = boxOf(lake);
+    const sheenUniforms = { uTime: { value: 0 }, uMoon: { value: moonDir }, uCam: { value: new THREE.Vector3() } };
+    const sheen = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(lb.max.x - lb.min.x, lb.max.z - lb.min.z, 1, 1)),
+      track(
+        new THREE.ShaderMaterial({
+          uniforms: sheenUniforms,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+          fragmentShader: `
+            uniform float uTime; uniform vec3 uMoon; uniform vec3 uCam;
+            varying vec3 vW;
+            float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+            float noise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
+              return mix(mix(hash(i),hash(i+vec2(1,0)),u.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x), u.y); }
+            void main(){
+              vec2 p = vW.xz;
+              float e = 0.25;
+              float h0 = noise(p*1.6 + uTime*0.25) + 0.5*noise(p*4.1 - uTime*0.35);
+              float hx = noise((p+vec2(e,0.0))*1.6 + uTime*0.25) + 0.5*noise((p+vec2(e,0.0))*4.1 - uTime*0.35);
+              float hz = noise((p+vec2(0.0,e))*1.6 + uTime*0.25) + 0.5*noise((p+vec2(0.0,e))*4.1 - uTime*0.35);
+              vec3 n = normalize(vec3((h0-hx)*0.55, 1.0, (h0-hz)*0.55));
+              vec3 v = normalize(uCam - vW);
+              vec3 r = reflect(-v, n);
+              float glint = pow(max(dot(r, uMoon), 0.0), 220.0);
+              float d = length(uCam.xz - p);
+              float fade = (1.0 - smoothstep(250.0, 480.0, d)) * smoothstep(3.0, 40.0, d);
+              gl_FragColor = vec4(vec3(0.75, 0.82, 1.0) * glint * 1.2 * fade, 1.0);
+            }`,
+        })
+      )
+    );
+    sheen.rotation.x = -Math.PI / 2;
+    sheen.position.set((lb.min.x + lb.max.x) / 2, lb.max.y + 0.02, (lb.min.z + lb.max.z) / 2);
+    sheen.userData.uniforms = sheenUniforms;
+    group.add(sheen);
+    group.userData.sheen = sheen;
+  }
+
   const waterUniforms = {
     uTime: { value: 0 },
     uRingA: { value: new THREE.Vector2(1e6, 1e6) },
@@ -383,6 +464,10 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     if (bestD === Infinity) shorePoint.set(base.x, lakeY, base.z - 6);
   }
   const outward = new THREE.Vector3(shorePoint.x - base.x, 0, shorePoint.z - base.z).normalize();
+  // the moon hangs low over the water, a little to the side of the
+  // neighbour, so its path on the water runs toward them
+  moonDir.copy(outward).multiplyScalar(0.86).add(new THREE.Vector3(-outward.z, 0, outward.x).multiplyScalar(0.3)).setY(0.34).normalize();
+  moon.position.copy(moonDir).multiplyScalar(200).add(base);
   const isletCenter = shorePoint.clone().addScaledVector(outward, 6.5);
   const islet = new THREE.Mesh(track(islandGeometry(19, 2.2, 1.6)), stone);
   islet.position.copy(isletCenter).setY(lakeY - 0.1);
@@ -491,6 +576,26 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   );
   lights.frustumCulled = false;
   group.add(lights);
+  // their reflections in the water: the same lights mirrored under the
+  // surface, fainter, so every phone also lies on the water beneath it
+  const reflectionUniforms = { ...lightUniforms, uColor: { value: PHONE_LIGHT.clone().multiplyScalar(0.32) } };
+  const reflections = new THREE.Points(
+    lightGeo,
+    track(
+      new THREE.ShaderMaterial({
+        uniforms: reflectionUniforms,
+        vertexShader: lightVertex,
+        fragmentShader: lightFragment,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    )
+  );
+  reflections.scale.y = -1;
+  reflections.position.y = 2 * lakeY + 0.02;
+  reflections.frustumCulled = false;
+  group.add(reflections);
   const theirGlow = new THREE.Points(
     track(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(theirPhone.toArray(), 3))),
     track(
@@ -545,7 +650,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   vignette.frustumCulled = false;
   let vignetteParent = null;
 
-  const fog = new THREE.FogExp2(0x0d1426, 0.012);
+  const fog = new THREE.FogExp2(0x101828, 0.012);
   scene.fog = fog;
 
   const awayFromNeighbour = new THREE.Vector3(base.x - neighbourSpot.x, 0, base.z - neighbourSpot.z).normalize();
@@ -634,6 +739,12 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
       lightUniforms.uProgress.value = rise > 0 ? 0.02 + rise : -1;
       waterUniforms.uLights.value = rise;
+      group.userData.sky.position.copy(camPos);
+      const sheen = group.userData.sheen;
+      if (sheen) {
+        sheen.userData.uniforms.uTime.value = t;
+        sheen.userData.uniforms.uCam.value.copy(camPos);
+      }
       fog.density = THREE.MathUtils.lerp(0.012, 0.0012, rise);
 
       const lift = offset.y;
