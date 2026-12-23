@@ -165,6 +165,55 @@ const fly = setupFlyControls({
 
 renderer.xr.addEventListener('sessionstart', () => fly.releaseIfLocked());
 
+// Where the visitor is pointing, for things that react to being touched
+// (P7's trees): the headset's controller / hand rays; on a computer the
+// crosshair when the mouse is captured, otherwise the mouse itself; on a
+// phone or tablet, the finger while it is on the screen.
+const pointerNdc = new THREE.Vector2();
+let mouseOverCanvas = false;
+const fingers = new Map();
+renderer.domElement.addEventListener('pointermove', (event) => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((event.clientY - rect.top) / rect.height) * 2);
+  if (event.pointerType === 'touch') fingers.set(event.pointerId, ndc);
+  else { pointerNdc.copy(ndc); mouseOverCanvas = true; }
+});
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'touch') return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  fingers.set(event.pointerId, new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((event.clientY - rect.top) / rect.height) * 2));
+});
+['pointerup', 'pointercancel'].forEach((type) => renderer.domElement.addEventListener(type, (event) => fingers.delete(event.pointerId)));
+renderer.domElement.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch') mouseOverCanvas = false; });
+const pointerRays = [];
+const rayPool = [];
+const controllerQuat = new THREE.Quaternion();
+sceneManager.getPointerRays = () => {
+  pointerRays.length = 0;
+  let n = 0;
+  const next = () => (rayPool[n] ??= new THREE.Ray(), rayPool[n++]);
+  if (renderer.xr.isPresenting) {
+    xrState.controllers.forEach((c) => {
+      if (!c.userData.connected) return;
+      const ray = next();
+      c.getWorldPosition(ray.origin);
+      ray.direction.set(0, 0, -1).applyQuaternion(c.getWorldQuaternion(controllerQuat));
+      pointerRays.push(ray);
+    });
+    return pointerRays;
+  }
+  const fromScreen = (ndc) => {
+    raycaster.setFromCamera(ndc, camera);
+    const ray = next();
+    ray.copy(raycaster.ray);
+    pointerRays.push(ray);
+  };
+  if (fly.controls.isLocked) fromScreen(screenCenter);
+  else if (mouseOverCanvas) fromScreen(pointerNdc);
+  fingers.forEach((ndc) => fromScreen(ndc));
+  return pointerRays;
+};
+
 // Unity's directional light is defined by direction only; three.js's needs
 // position+target world points, so park the source well outside the level's
 // own content (opposite the direction it shines) and aim at the content

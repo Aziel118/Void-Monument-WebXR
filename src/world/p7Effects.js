@@ -264,26 +264,30 @@ export function createBubbleField(volumeMeshes, groundY) {
   return { object3D: instanced, update, resolveCollision, dispose };
 }
 
-// Crosshair-hover interaction, reworked from P7's own feedback (23 Dec):
-//  - "the tree's original form should stay, the particles spreading out
-//    gradually, step by step": the tree no longer fades as a whole. It comes
-//    apart from the branch tips inward, a ragged edge moving slowly down
-//    the branches, each piece turning into particles right where it was;
-//  - "after it dissolves, keep some solid tree, not all of it gone": the
-//    edge stops part way, so the trunk and main branches always remain;
-//  - "the particles feel too coarse": many more, much finer particles;
-//  - "新绿 is the first tender green of the buds after spring rain": the
-//    particles and the dissolving edge are that yellow-green.
+// The tree and its dissolve, reworked twice from P7's own feedback (23 Dec):
+//  - it stands in its own colours until it is touched: pointed at with the
+//    mouse, a finger or a headset controller;
+//  - while touched it first slowly goes misty and see-through, then comes
+//    apart from the branch tips inward, gradually, each piece turning into
+//    particles where it was; the trunk and lowest main branches stay solid;
+//  - the particles form a large, visible cloud around the tree that winds
+//    and drifts like the original animation, but much finer: sizes vary,
+//    most of them small;
+//  - 新绿, "the first tender green of buds after spring rain", is the colour
+//    of the particles and of the edge where the branches come apart.
+// Let go and it all slowly gathers back into the tree.
 // Particles move entirely in the shader (no per-frame loop over them).
 const BUD_GREEN = new THREE.Color(0xb4e86a);
-const CUT = 0.5; // fully dissolved, the outer half of each tree (its farthest-reaching parts) is gone
+const CUT = 0.78; // fully dissolved, the outer 78% of each tree (by reach) is particles
+const VEIL_END = 0.3; // first 30% of the progress: the tree goes misty, nothing comes apart yet
 
-export function setupTreeDissolve(root) {
+export function setupTreeDissolve(root, getPointerRays = () => []) {
   const treeMeshes = findMeshesByMaterialName(root, 'Tree');
   if (treeMeshes.length === 0) return null;
 
-  // "tip": how far out along its tree each vertex is, 0 at the base of the
-  // trunk, 1 at the farthest branch tip, measured per tree.
+  // "tip": how far out along its tree each vertex is, by rank (0 at the
+  // base of the trunk, 1 at the farthest tips), so the dissolve eats into
+  // every tree at an even pace whatever shape its branches spread in.
   root.updateMatrixWorld(true);
   const samples = [];
   const v = new THREE.Vector3();
@@ -293,150 +297,133 @@ export function setupTreeDissolve(root) {
     const box = new THREE.Box3().setFromObject(mesh);
     const base = new THREE.Vector3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
     const world = new Float32Array(pos.count * 3);
-    let maxD = 1e-3;
+    const dist = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
       world.set([v.x, v.y, v.z], i * 3);
-      maxD = Math.max(maxD, v.distanceTo(base));
+      dist[i] = v.distanceTo(base);
     }
-    // by rank, not raw distance: the dissolve then eats into the tree at an
-    // even pace, whatever shape the branches spread in
-    const dist = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) {
-      v.fromArray(world, i * 3);
-      dist[i] = v.distanceTo(base) / maxD;
-    }
-    const order = Array.from(dist.keys()).sort((a, b) => dist[a] - dist[b]);
+    const order = Array.from(dist.keys()).sort((x, y) => dist[x] - dist[y]);
     const tip = new Float32Array(pos.count);
     order.forEach((vi, rank) => { tip[vi] = rank / Math.max(1, pos.count - 1); });
     geo.setAttribute('tip', new THREE.BufferAttribute(tip, 1));
-    // particle sources: only the part that can come apart
-    const step = Math.max(1, Math.floor(pos.count / 14000));
+    const step = Math.max(1, Math.floor(pos.count / 16000));
     for (let i = 0; i < pos.count; i += step) {
       if (tip[i] < 1 - CUT - 0.02) continue;
-      samples.push({ x: world[i * 3], y: world[i * 3 + 1], z: world[i * 3 + 2], tip: tip[i], bx: base.x, bz: base.z });
+      samples.push({ x: world[i * 3], y: world[i * 3 + 1], z: world[i * 3 + 2], tip: tip[i], bx: base.x, by: base.y, bz: base.z });
     }
   });
 
-  // --- the tree: solid, with a ragged edge eating in from the tips ---
   const uniforms = {
     uCut: { value: 1.2 }, // tip level above which the tree is gone (>1: nothing gone)
+    uVeil: { value: 0 }, // 0 its own colours .. 1 misty and see-through
     uBud: { value: BUD_GREEN.clone() },
+    uMist: { value: new THREE.Color(0xd3dce6) },
+    uTime: { value: 0 },
   };
+
+  // --- the tree ---
   const treeMaterial = treeMeshes[0].material.clone();
   treeMaterial.name = 'p7-tree-dissolving';
-  treeMaterial.transparent = false;
+  treeMaterial.transparent = true;
   treeMaterial.opacity = 1;
-  // softer, airier tree that sits in the same cool light as the sky: the
-  // bark is lifted toward a misty grey-violet, and its edges fade into the
-  // sky colour (a soft rim), so it reads less as a heavy dark cut-out
-  treeMaterial.color.lerp(new THREE.Color(0x8c8794), 0.3);
-  uniforms.uMist = { value: new THREE.Color(0xc9d3de) };
   treeMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.uCut = uniforms.uCut;
-    shader.uniforms.uBud = uniforms.uBud;
-    shader.uniforms.uMist = uniforms.uMist;
+    Object.assign(shader.uniforms, { uCut: uniforms.uCut, uVeil: uniforms.uVeil, uBud: uniforms.uBud, uMist: uniforms.uMist });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float tip;\nvarying float vTip;\nvarying vec3 vTreeWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTip = tip;\nvTreeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uCut;
+uniform float uVeil;
 uniform vec3 uBud;
 uniform vec3 uMist;
 varying float vTip;
 varying vec3 vTreeWorld;
-float treeHash(vec3 p) {
-  return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-}
-// smooth value noise, so the edge is ragged but organic, not blocky
+float treeHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float treeNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
+  vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(
     mix(mix(treeHash(i), treeHash(i + vec3(1, 0, 0)), f.x), mix(treeHash(i + vec3(0, 1, 0)), treeHash(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(treeHash(i + vec3(0, 0, 1)), treeHash(i + vec3(1, 0, 1)), f.x), mix(treeHash(i + vec3(0, 1, 1)), treeHash(i + vec3(1, 1, 1)), f.x), f.y),
     f.z);
 }`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-  // a ragged, grainy edge rather than a clean slice
   float grain = treeNoise(vTreeWorld * 0.9) * 0.07 + treeNoise(vTreeWorld * 4.0) * 0.025;
   float edge = uCut - (vTip + grain);
   if (edge < 0.0) discard;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  // the last sliver before it comes apart glows bud green
-  totalEmissiveRadiance += uBud * (1.0 - smoothstep(0.0, 0.025, edge)) * step(uCut, 1.0) * 1.2;`)
+  totalEmissiveRadiance += uBud * (1.0 - smoothstep(0.0, 0.03, edge)) * step(uCut, 1.0) * 1.2;`)
       .replace('#include <opaque_fragment>', `
-  // a veil of the sky's own colour over the whole tree, a little more on
-  // surfaces turned away from the light: softer, airier, one palette
-  {
-    float shade = 1.0 - clamp(dot(outgoingLight, vec3(0.333)) * 2.5, 0.0, 1.0);
-    outgoingLight = mix(outgoingLight, uMist * 0.8, 0.12 + 0.1 * shade);
-  }
+  // going misty: the sky's colour seeps in and the tree thins to see-through
+  outgoingLight = mix(outgoingLight, uMist * 0.8, uVeil * 0.3);
+  diffuseColor.a *= 1.0 - uVeil * 0.28;
   #include <opaque_fragment>`);
   };
-  treeMaterial.customProgramCacheKey = () => 'p7-tree-tip-dissolve';
+  treeMaterial.customProgramCacheKey = () => 'p7-tree-veil-dissolve';
   treeMeshes.forEach((mesh) => { mesh.material = treeMaterial; });
 
-  // --- the particles: fine bud-green motes leaving the edge and drifting
-  //     slowly outward and up, thinning as they go ---
-  const COUNT = Math.min(60000, samples.length * 4) || 1;
+  // --- the particles ---
+  const COUNT = Math.min(70000, samples.length * 5) || 1;
   const pos = new Float32Array(COUNT * 3);
-  const tipAttr = new Float32Array(COUNT);
-  const dir = new Float32Array(COUNT * 3);
+  const tipA = new Float32Array(COUNT);
+  const axis = new Float32Array(COUNT * 3); // the tree's base: they wind around its vertical axis
   const seed = new Float32Array(COUNT);
+  const size = new Float32Array(COUNT);
   for (let i = 0; i < COUNT; i++) {
     const sm = samples[Math.floor(Math.random() * samples.length)];
-    pos.set([sm.x + (Math.random() - 0.5) * 0.25, sm.y + (Math.random() - 0.5) * 0.25, sm.z + (Math.random() - 0.5) * 0.25], i * 3);
-    tipAttr[i] = sm.tip;
-    // away from the trunk and gently up, each a little different
-    const out = new THREE.Vector3(sm.x - sm.bx, 0, sm.z - sm.bz).normalize();
-    out.x += (Math.random() - 0.5) * 0.9;
-    out.z += (Math.random() - 0.5) * 0.9;
-    out.y = 0.35 + Math.random() * 0.6;
-    out.normalize();
-    dir.set([out.x, out.y, out.z], i * 3);
+    pos.set([sm.x + (Math.random() - 0.5) * 0.3, sm.y + (Math.random() - 0.5) * 0.3, sm.z + (Math.random() - 0.5) * 0.3], i * 3);
+    tipA[i] = sm.tip;
+    axis.set([sm.bx, sm.by, sm.bz], i * 3);
     seed[i] = Math.random();
+    // mostly small, a few larger: a steep falloff
+    size[i] = 0.035 + Math.pow(Math.random(), 4) * 0.28;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geometry.setAttribute('tip', new THREE.BufferAttribute(tipAttr, 1));
-  geometry.setAttribute('dir', new THREE.BufferAttribute(dir, 3));
+  geometry.setAttribute('tip', new THREE.BufferAttribute(tipA, 1));
+  geometry.setAttribute('axis', new THREE.BufferAttribute(axis, 3));
   geometry.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  geometry.setAttribute('size', new THREE.BufferAttribute(size, 1));
   const particleMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uCut: uniforms.uCut,
-      uTime: { value: 0 },
+      uTime: uniforms.uTime,
+      uTwist: { value: 0 },
       uColor: { value: BUD_GREEN.clone() },
       uMap: { value: makeGlowTexture() },
       uScale: { value: 600 },
     },
     vertexShader: `
       attribute float tip;
-      attribute vec3 dir;
+      attribute vec3 axis;
       attribute float seed;
+      attribute float size;
       uniform float uCut;
       uniform float uTime;
+      uniform float uTwist;
       uniform float uScale;
       varying float vAlpha;
       void main() {
-        // how long ago (in tip units) the edge passed this mote's source
         float gone = tip - uCut;
-        float life = clamp(gone / 0.32, 0.0, 1.0);
+        float life = clamp(gone / 0.25, 0.0, 1.0);
         vec3 p = position;
         if (gone > 0.0) {
-          float travel = life * (4.0 + seed * 6.0);
-          p += dir * travel;
-          // a slow, airy drift
-          p.x += sin(uTime * (0.25 + seed * 0.3) + seed * 40.0) * 0.35 * life;
-          p.y += sin(uTime * (0.2 + seed * 0.25) + seed * 17.0) * 0.25 * life;
-          p.z += cos(uTime * (0.22 + seed * 0.3) + seed * 29.0) * 0.35 * life;
+          // out from the tree's axis, a little up, and wound round it
+          vec3 rel = p - axis;
+          float r = length(rel.xz);
+          float a = atan(rel.z, rel.x);
+          float side = seed < 0.5 ? -1.0 : 1.0;
+          a += side * (0.25 + seed * 0.5) * life + side * uTwist * (0.4 + seed * 0.6);
+          r *= 1.0 + life * (0.25 + seed * 0.75);
+          rel = vec3(cos(a) * r, rel.y * (1.0 + life * 0.25) + life * (0.8 + seed * 3.5), sin(a) * r);
+          p = axis + rel;
+          // an airy drift
+          p += vec3(sin(uTime * (0.3 + seed * 0.3) + seed * 40.0), sin(uTime * (0.25 + seed * 0.2) + seed * 17.0), cos(uTime * (0.28 + seed * 0.3) + seed * 29.0)) * 0.6 * life;
         }
-        // appear at the edge, then thin out as they spread
-        vAlpha = gone > 0.0 ? smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.55, 1.0, life)) : 0.0;
+        vAlpha = gone > 0.0 ? smoothstep(0.0, 0.08, life) * (0.55 + 0.45 * fract(seed * 7.3)) : 0.0;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = max(1.5, (0.08 + seed * 0.08) * uScale / -mv.z);
+        gl_PointSize = max(1.2, size * uScale / -mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
@@ -446,34 +433,48 @@ float treeNoise(vec3 p) {
       void main() {
         if (vAlpha <= 0.001) discard;
         vec4 t = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(uColor * (0.85 + 0.4 * t.r), t.a * vAlpha * 0.9);
+        gl_FragColor = vec4(uColor * (0.8 + 0.25 * t.r), min(1.0, t.a * vAlpha * 1.15));
       }`,
     transparent: true,
     depthWrite: false,
-    // tinted, not added: added light vanishes against the bright sky
-    blending: THREE.NormalBlending,
+    blending: THREE.NormalBlending, // tinted, not added: added light vanishes against the bright sky
   });
   const burst = new THREE.Points(geometry, particleMaterial);
   burst.name = 'p7-tree-burst';
   burst.frustumCulled = false;
 
-  const screenCenter = new THREE.Vector2(0, 0);
-  let dissolve = 0; // 0 whole tree .. 1 dissolved as far as it goes
+  const rc = new THREE.Raycaster();
+  let progress = 0; // 0 untouched .. 1 misty and dissolved as far as it goes
+  let twist = 0;
   let elapsed = 0;
+
+  function touched() {
+    for (const ray of getPointerRays()) {
+      rc.ray.copy(ray);
+      if (rc.intersectObjects(treeMeshes, false).length > 0) return true;
+    }
+    return false;
+  }
 
   function update(delta, raycaster, camera) {
     elapsed += delta;
-    particleMaterial.uniforms.uTime.value = elapsed;
-    raycaster.setFromCamera(screenCenter, camera);
-    const looking = raycaster.intersectObjects(treeMeshes, false).length > 0;
-    // a steady, gradual pace: about 14 s to come apart as far as it goes,
-    // about 20 s to grow back once you look away
-    dissolve = THREE.MathUtils.clamp(dissolve + (looking ? delta / 14 : -delta / 20), 0, 1);
-    const eased = dissolve * dissolve * (3 - 2 * dissolve);
-    uniforms.uCut.value = dissolve <= 0 ? 1.2 : 1.02 - eased * CUT;
-    // point size follows the canvas height so motes stay fine at any size
-    const h = camera.isArrayCamera ? 1600 : (raycaster.camera?.view?.height || window.innerHeight);
-    particleMaterial.uniforms.uScale.value = h * 0.9;
+    uniforms.uTime.value = elapsed;
+    rc.camera = camera;
+    const on = touched();
+    // touched: ~5 s to go misty, then ~13 s to come apart; let go: ~20 s back
+    const before = progress;
+    progress = THREE.MathUtils.clamp(progress + (on ? delta / 18 : -delta / 20), 0, 1);
+    if (typeof effect.force === 'number') progress = effect.force; // for checking the look at a given stage
+    const veil = THREE.MathUtils.smoothstep(progress, 0, VEIL_END);
+    const apart = THREE.MathUtils.clamp((progress - VEIL_END) / (1 - VEIL_END), 0, 1);
+    const eased = apart * apart * (3 - 2 * apart);
+    uniforms.uVeil.value = veil;
+    uniforms.uCut.value = apart <= 0 ? 1.2 : 1.02 - eased * CUT;
+    // the cloud winds while it is changing, and settles when it stops
+    twist = THREE.MathUtils.damp(twist, progress !== before ? (on ? 1 : -1) : 0, 1.5, delta);
+    particleMaterial.uniforms.uTwist.value += twist * delta * 0.25;
+    particleMaterial.uniforms.uScale.value = (camera.isArrayCamera ? 1600 : window.innerHeight) * 0.9;
+    treeMaterial.depthWrite = veil < 0.5;
   }
 
   function dispose() {
@@ -482,7 +483,8 @@ float treeNoise(vec3 p) {
     particleMaterial.dispose();
   }
 
-  return { object3D: burst, update, dispose };
+  const effect = { object3D: burst, update, dispose, force: null };
+  return effect;
 }
 
 // Falling rain, kept centered on the camera each frame (P7's content spans
