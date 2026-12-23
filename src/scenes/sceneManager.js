@@ -12,7 +12,7 @@ import {
   applyBloodSurface,
 } from '../world/p1Effects.js';
 import { createFingerThreads, createSunAtmosphere, createSightBoundary } from '../world/p2Effects.js';
-import { createStarDome } from '../world/p3Effects.js';
+import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
 import { createIslandsOfLight } from '../world/p3Islands.js';
 
 
@@ -347,21 +347,28 @@ export class SceneManager {
         }
       }
       if (level.id === 'p3') {
-        // Islands of light (see p3Islands.js), under the existing twinkling stars.
+        // Her islands at night, and the sequence on top of them (see
+        // p3Islands.js), under the existing twinkling stars.
         const stars = createStarDome();
         this.content.add(stars.object3D);
         this._activeEffects.push(stars);
 
-        const islands = createIslandsOfLight({ scene: this.scene, portals: this.portals, spawn: spawn.position });
-        this.content.add(islands.object3D);
-        this._activeEffects.push(islands);
-        returnPortalOverride = {
-          position: islands.portalPosition,
-          color: level.color,
-          radius: 0.32,
-          emissiveIntensity: 0.6,
-          opacity: 0.3,
-        };
+        const islands = createIslandsOfLight({ scene: this.scene, portals: this.portals, spawn: spawn.position, root });
+        if (islands) {
+          this.content.add(islands.object3D);
+          this._activeEffects.push(islands);
+          // the way back rides on the visitor's island, just behind them
+          returnPortalOverride = {
+            position: islands.portalPosition,
+            color: level.color,
+            radius: 0.32,
+            emissiveIntensity: 0.6,
+            opacity: 0.3,
+          };
+        }
+
+        const collision = createTerrainCollision(root);
+        if (collision) this._activeEffects.push(collision);
       }
     }
 

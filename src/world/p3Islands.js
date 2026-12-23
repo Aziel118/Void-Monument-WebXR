@@ -10,25 +10,26 @@ import * as THREE from 'three';
 //    their phone. In the dark the light of a phone screen is like a small
 //    star; countless little screens in the city make a starry sky."
 //
-// The "camera move" she imagined is carried out by the island itself, so it
-// works the same with a headset on: the visitor stands still on their island
-// and the island slowly lifts and drifts back, the way a lift or a boat
-// moves you. Nothing turns or pushes the visitor's own view.
+// Her own P3 scene stays as it was built (the three rocky islands in the
+// lake, the small central island); this dresses it for night and adds the
+// sequence. The "camera move" she imagined is carried out by the visitor's
+// own island, so it works the same with a headset on: the visitor stands
+// still and their island slowly lifts and drifts back, the way a lift or a
+// boat moves you. Nothing turns or pushes the visitor's own view.
 //
-//   0s    alone on a small island in dark water; ripples spread from it
-//   6s    a neighbour appears on the next island, holding a lit phone
-//   9s    a red thread runs from the visitor to the neighbour's phone
-//   13s   the island starts to rise and drift back; the thread stretches
-//         between the two; phone lights come on across the water, nearest
-//         first, until the water below is a second starry sky
-//   49s   the island comes to rest high above, and stays there
+//   0s    night; alone on the sand of their island, inside its rocks
+//   6s    a slab of the island under their feet starts to rise and drift
+//         back, slowly, carrying them up out of the rocks
+//   ~14s  clear of the rocks: someone stands on the shore of the next
+//         island, holding a lit phone, and a red thread runs to it from the
+//         visitor's hand; it stretches as they keep rising
+//         then people with lit phones show on all her islands, and lights
+//         come on across the water, nearest first, until the water below is
+//         a second starry sky
+//   ~48s  the slab comes to rest high above her islands, and stays there
 
-const ISLAND_RADIUS = 1.6; // the visitor's own island, walkable to this radius minus a margin
-const RISE_START = 13;
-const RISE_DURATION = 36;
-const RISE_HEIGHT = 38;
-const RISE_BACK = 16; // drift away from the neighbour while rising
-const NEIGHBOUR = new THREE.Vector3(3.1, 0, -5.6);
+const RISE_START = 6;
+const RISE_DURATION = 42;
 const PHONE_RED = new THREE.Color(0xff5a4a);
 const THREAD_RED = new THREE.Color(0xd8302f);
 
@@ -188,7 +189,11 @@ const vignetteFragment = /* glsl */ `
   }
 `;
 
-export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
+const ISLAND_NAME = /^Aset_rock_assembly_M_udxmahefa/;
+const OTHER_ISLAND_NAME = /^Aset_rock_assembly/;
+const LAKE_NAME = 'Plane';
+
+export function createIslandsOfLight({ scene, portals, spawn, root }) {
   const group = new THREE.Group();
   group.name = 'p3-islands-of-light';
   const disposables = [];
@@ -196,110 +201,188 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
     disposables.push(o);
     return o;
   };
-
+  root.updateMatrixWorld(true);
   const base = spawn.clone();
-  base.y = 0;
+  const groundY = spawn.y;
 
-  // Night light: a faint cold moon and a little ambient, so islands and
-  // figures read as dark shapes against darker water.
-  const moon = new THREE.DirectionalLight(0x9fb2d8, 0.35);
-  moon.position.set(-40, 60, -30);
-  group.add(moon, new THREE.HemisphereLight(0x2a3550, 0x05060a, 0.25));
+  // Her islands: the one the visitor starts on, and the others.
+  const islands = [];
+  let lake = null;
+  root.traverse((o) => {
+    if (o.isMesh && OTHER_ISLAND_NAME.test(o.name)) islands.push(o);
+    if (o.isMesh && o.name === LAKE_NAME) lake = o;
+  });
+  const boxOf = (o) => new THREE.Box3().setFromObject(o);
+  let mine = null;
+  let mineBox = null;
+  for (const o of islands) {
+    if (!ISLAND_NAME.test(o.name)) continue;
+    const b = boxOf(o);
+    if (base.x >= b.min.x && base.x <= b.max.x && base.z >= b.min.z && base.z <= b.max.z) {
+      mine = o;
+      mineBox = b;
+    }
+  }
+  if (!mine) return null;
+  const mineCenter = mineBox.getCenter(new THREE.Vector3());
+  const mineHalf = mineBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const others = islands.filter((o) => o !== mine);
+  const lakeY = lake ? boxOf(lake).max.y : groundY - 1;
 
-  // Water.
+  // Night: her lake darkened (its texture kept), a faint cold moon, and a
+  // dark water disc beyond the lake so the archipelago can reach the horizon.
+  if (lake && lake.material?.color) {
+    const original = lake.material.color.clone();
+    lake.material.color.setHex(0x1a2232);
+    disposables.push({ dispose: () => lake.material.color.copy(original) });
+  }
+  root.traverse((o) => {
+    if (o.isMesh && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.15;
+  });
+  const moon = new THREE.DirectionalLight(0x9fb2d8, 0.45);
+  moon.position.set(-40, 160, -30);
+  group.add(moon, new THREE.HemisphereLight(0x2a3550, 0x05060a, 0.3));
+
   const waterUniforms = {
     uTime: { value: 0 },
-    uRingA: { value: new THREE.Vector2(base.x, base.z) },
-    uRingB: { value: new THREE.Vector2(base.x + NEIGHBOUR.x, base.z + NEIGHBOUR.z) },
+    uRingA: { value: new THREE.Vector2(1e6, 1e6) },
+    uRingB: { value: new THREE.Vector2(1e6, 1e6) },
     uRingB_on: { value: 0 },
     uLights: { value: 0 },
     uCam: { value: new THREE.Vector3() },
   };
   const water = new THREE.Mesh(
-    track(new THREE.CircleGeometry(1400, 96)),
+    track(new THREE.RingGeometry(470, 1500, 96, 1)),
     track(new THREE.ShaderMaterial({ uniforms: waterUniforms, vertexShader: waterVertex, fragmentShader: waterFragment }))
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.set(base.x, -0.12, base.z);
-  water.name = 'water';
+  water.position.set(lake ? boxOf(lake).getCenter(new THREE.Vector3()).x : base.x, lakeY - 0.05, lake ? boxOf(lake).getCenter(new THREE.Vector3()).z : base.z);
   group.add(water);
 
   const stone = track(new THREE.MeshStandardMaterial({ color: 0x6f7480, roughness: 0.95, metalness: 0 }));
   const ink = track(new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.9 }));
   const figureGeo = track(figureGeometry());
 
-  // The visitor's own island: it carries them up.
-  const mine = new THREE.Group();
-  mine.position.copy(base);
-  const myStone = new THREE.Mesh(track(islandGeometry(7, ISLAND_RADIUS, 0.9)), stone);
-  myStone.position.y = -0.18;
-  mine.add(myStone);
-  group.add(mine);
-
-  // The neighbour, close enough to see clearly, too far to reach.
-  const theirs = new THREE.Group();
-  theirs.position.copy(base).add(NEIGHBOUR);
-  const theirStone = new THREE.Mesh(track(islandGeometry(19, 1.3, 0.8)), stone);
-  theirStone.position.y = -0.18;
-  const neighbour = new THREE.Mesh(figureGeo, ink);
-  neighbour.lookAt(new THREE.Vector3(-NEIGHBOUR.x, 0, -NEIGHBOUR.z));
-  theirs.add(theirStone, neighbour);
-  theirs.visible = false;
-  group.add(theirs);
-  const theirPhone = PHONE_OFFSET.clone().applyQuaternion(neighbour.quaternion).add(theirs.position);
-
-  // The archipelago: thousands of islands, each with someone on it holding
-  // a phone. Near ones get a figure and a stone; far ones are just their light.
+  // Standing spots on her other islands: sandy, nearly flat ground near
+  // water level, found by dropping rays onto them.
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
+  function groundOn(mesh, x, z) {
+    ray.set(new THREE.Vector3(x, lakeY + 60, z), down);
+    const hit = ray.intersectObject(mesh, false)[0];
+    if (!hit || !hit.face) return null;
+    const n = hit.face.normal.clone().transformDirection(mesh.matrixWorld);
+    if (n.y < 0.8 || hit.point.y > lakeY + 2.5) return null;
+    return hit.point;
+  }
   const r = rng(3);
-  const NEAR = 260;
-  const FAR = 2200;
-  const nearStones = new THREE.InstancedMesh(track(islandGeometry(31, 1.25, 0.8)), stone, NEAR);
-  const nearFigures = new THREE.InstancedMesh(figureGeo, ink, NEAR);
+  function spotsOn(mesh, count, near) {
+    const b = boxOf(mesh);
+    const out = [];
+    for (let tries = 0; tries < 400 && out.length < count; tries++) {
+      let x;
+      let z;
+      if (near) {
+        // the shore facing the visitor
+        const t = 0.15 + r() * 0.2;
+        x = THREE.MathUtils.lerp(b.min.x, b.max.x, 0.5) + (near.x - b.getCenter(new THREE.Vector3()).x) * t + (r() - 0.5) * 6;
+        z = THREE.MathUtils.lerp(b.min.z, b.max.z, 0.5) + (near.z - b.getCenter(new THREE.Vector3()).z) * t + (r() - 0.5) * 6;
+      } else {
+        x = THREE.MathUtils.lerp(b.min.x, b.max.x, r());
+        z = THREE.MathUtils.lerp(b.min.z, b.max.z, r());
+      }
+      const p = groundOn(mesh, x, z);
+      if (p && out.every((q) => q.distanceTo(p) > 3)) out.push(p);
+    }
+    return out;
+  }
+
+  // The neighbour: on the shore of the nearest of her other big islands.
+  let neighbourIsland = null;
+  let best = Infinity;
+  for (const o of others) {
+    if (!ISLAND_NAME.test(o.name)) continue;
+    const d = boxOf(o).distanceToPoint(base);
+    if (d < best) {
+      best = d;
+      neighbourIsland = o;
+    }
+  }
+  let neighbourSpot = null;
+  if (neighbourIsland) {
+    // walk from the island's middle toward the visitor until the shore
+    const b = boxOf(neighbourIsland);
+    const c = b.getCenter(new THREE.Vector3());
+    for (let t = 0.9; t > 0 && !neighbourSpot; t -= 0.05) {
+      neighbourSpot = groundOn(neighbourIsland, THREE.MathUtils.lerp(c.x, base.x, t * 0.5), THREE.MathUtils.lerp(c.z, base.z, t * 0.5));
+    }
+  }
+  if (!neighbourSpot) neighbourSpot = base.clone().add(new THREE.Vector3(6, 0, 20));
+  const neighbour = new THREE.Mesh(figureGeo, ink);
+  neighbour.position.copy(neighbourSpot);
+  neighbour.lookAt(base.x, neighbourSpot.y, base.z);
+  neighbour.visible = false;
+  group.add(neighbour);
+  const theirPhone = PHONE_OFFSET.clone().applyQuaternion(neighbour.quaternion).add(neighbourSpot);
+
+  // People on her islands, and thousands more on small islands beyond them.
+  const people = [];
+  for (const o of others) people.push(...spotsOn(o, ISLAND_NAME.test(o.name) ? 6 : 3, null));
+  const FIELD_NEAR = 220;
+  const FIELD_FAR = 2200;
+  const fieldCenter = lake ? boxOf(lake).getCenter(new THREE.Vector3()) : base.clone();
+  const islandBoxes = islands.map(boxOf);
+  const nearStones = new THREE.InstancedMesh(track(islandGeometry(31, 1.25, 0.8)), stone, FIELD_NEAR);
+  const figures = new THREE.InstancedMesh(figureGeo, ink, FIELD_NEAR + people.length);
   const lightPos = [];
   const lightReveal = [];
   const lightPhase = [];
   const lightSize = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
+  const sc = new THREE.Vector3();
   const pos = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
-  const MAX_D = 1100;
-  for (let i = 0; i < NEAR + FAR; i++) {
-    const near = i < NEAR;
-    // near: 9 to 140 m; far: out to the horizon, thinning with distance
-    const d = near ? 9 + Math.sqrt(r()) * 131 : 140 + Math.pow(r(), 0.8) * (MAX_D - 140);
-    const a = r() * Math.PI * 2;
-    pos.set(base.x + Math.cos(a) * d, 0, base.z + Math.sin(a) * d);
-    if (near && pos.distanceTo(theirs.position) < 4) pos.x += 6;
-    const yaw = r() * Math.PI * 2;
-    q.setFromAxisAngle(up, yaw);
-    if (near) {
+  const MAX_D = 1150;
+  const revealFor = (d) => 0.04 + 0.86 * Math.pow(Math.max(d - 20, 0) / (MAX_D - 20), 0.7) + r() * 0.04;
+  let fi = 0;
+  function addPerson(p, withStone, si) {
+    q.setFromAxisAngle(up, r() * Math.PI * 2);
+    if (withStone) {
       const k = 0.7 + r() * 0.6;
-      s.set(k, 1, k);
-      m.compose(pos, q, s);
-      nearStones.setMatrixAt(i, m);
-      s.set(1, 1, 1);
-      m.compose(pos, q, s);
-      nearFigures.setMatrixAt(i, m);
+      m.compose(p.clone().setY(lakeY - 0.1), q, sc.set(k, 1, k));
+      nearStones.setMatrixAt(si, m);
     }
-    const phone = PHONE_OFFSET.clone().applyQuaternion(q).add(pos);
+    m.compose(p, q, sc.set(1, 1, 1));
+    figures.setMatrixAt(fi++, m);
+    const phone = PHONE_OFFSET.clone().applyQuaternion(q).add(p);
     lightPos.push(phone.x, phone.y, phone.z);
-    // the lights come on outward from the visitor, as the view opens up
-    lightReveal.push(0.05 + 0.85 * Math.pow((d - 9) / (MAX_D - 9), 0.7) + r() * 0.04);
+    lightReveal.push(revealFor(p.distanceTo(base)));
     lightPhase.push(r());
     lightSize.push(0.7 + r() * 0.6);
   }
-  nearStones.position.y = -0.18;
+  people.forEach((p) => addPerson(p, false));
+  let si = 0;
+  for (let i = 0; i < FIELD_NEAR + FIELD_FAR; i++) {
+    const near = i < FIELD_NEAR;
+    const d = near ? 150 + Math.sqrt(r()) * 200 : 350 + Math.pow(r(), 0.8) * (MAX_D - 350);
+    const a = r() * Math.PI * 2;
+    pos.set(fieldCenter.x + Math.cos(a) * d, lakeY + 0.05, fieldCenter.z + Math.sin(a) * d);
+    if (islandBoxes.some((b) => b.distanceToPoint(pos) < 6)) continue;
+    if (near) {
+      addPerson(pos.clone(), true, si++);
+    } else {
+      lightPos.push(pos.x, pos.y + 1.2, pos.z);
+      lightReveal.push(revealFor(pos.distanceTo(base)));
+      lightPhase.push(r());
+      lightSize.push(0.7 + r() * 0.6);
+    }
+  }
+  nearStones.count = si;
+  figures.count = fi;
   nearStones.instanceMatrix.needsUpdate = true;
-  nearFigures.instanceMatrix.needsUpdate = true;
-  group.add(nearStones, nearFigures);
-
-  // The neighbour's phone is one more light, switched on by hand.
-  lightPos.push(theirPhone.x, theirPhone.y, theirPhone.z);
-  lightReveal.push(-1);
-  lightPhase.push(0.3);
-  lightSize.push(1.4);
+  figures.instanceMatrix.needsUpdate = true;
+  group.add(nearStones, figures);
 
   const lightGeo = track(new THREE.BufferGeometry());
   lightGeo.setAttribute('position', new THREE.Float32BufferAttribute(lightPos, 3));
@@ -327,14 +410,12 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
   );
   lights.frustumCulled = false;
   group.add(lights);
-  // The neighbour's own light needs to show before the others: give it a
-  // separate, always-on sprite that fades in with them.
   const theirGlow = new THREE.Points(
     track(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(theirPhone.toArray(), 3))),
     track(
       new THREE.PointsMaterial({
         color: PHONE_RED,
-        size: 0.35,
+        size: 0.5,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -345,27 +426,21 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
   );
   group.add(theirGlow);
 
-  // The red thread: from the visitor's hand to the neighbour's phone. It is
-  // drawn out first, then stretches as the visitor's island rises.
-  const THREAD_SEGMENTS = 48;
+  // The red thread, from the visitor's hand to the neighbour's phone.
+  const THREAD_SEGMENTS = 64;
   const threadPoints = new Float32Array((THREAD_SEGMENTS + 1) * 3);
   const threadGeo = track(new THREE.BufferGeometry());
   threadGeo.setAttribute('position', new THREE.BufferAttribute(threadPoints, 3));
   const thread = new THREE.Line(threadGeo, track(new THREE.LineBasicMaterial({ color: THREAD_RED, transparent: true, opacity: 0.95 })));
-  thread.frustumCulled = false;
-  thread.visible = false;
-  group.add(thread);
-  // A soft halo line so the thread still reads at a distance.
   const halo = new THREE.Line(
     threadGeo,
     track(new THREE.LineBasicMaterial({ color: THREAD_RED, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending }))
   );
-  halo.frustumCulled = false;
-  halo.visible = false;
-  group.add(halo);
+  thread.frustumCulled = halo.frustumCulled = false;
+  thread.visible = halo.visible = false;
+  group.add(thread, halo);
 
-  // Comfort: a soft dark vignette while the island is moving, shown in the
-  // headset and on screen alike.
+  // Comfort vignette while the island moves.
   const vignetteUniforms = { uStrength: { value: 0 } };
   const vignette = new THREE.Mesh(
     track(new THREE.PlaneGeometry(2, 2)),
@@ -386,26 +461,33 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
   vignette.frustumCulled = false;
   let vignetteParent = null;
 
-  // Night: a dark fog that thins as the view opens, so at first the visitor
-  // sees only their own island and the water around it.
-  const fog = new THREE.FogExp2(0x04050a, 0.11);
+  const fog = new THREE.FogExp2(0x04050a, 0.03);
   scene.fog = fog;
 
-  // The return portal sits on the island, just behind the visitor's right
-  // shoulder, and rides up with it.
-  const portalPosition = base.clone().add(new THREE.Vector3(1.25, 1.25, 1.1));
+  // The slab that carries the visitor: a piece of sand-coloured stone under
+  // their feet, which appears as it starts to rise.
+  const slab = new THREE.Mesh(
+    track(islandGeometry(7, 1.1, 0.6)),
+    track(new THREE.MeshStandardMaterial({ color: 0x8a8377, roughness: 1 }))
+  );
+  slab.visible = false;
+  group.add(slab);
+  const slabStart = new THREE.Vector3();
+  let slabSet = false;
+  const SLAB_RADIUS = 0.7;
+  const awayFromNeighbour = new THREE.Vector3(base.x - neighbourSpot.x, 0, base.z - neighbourSpot.z).normalize();
+  const RISE_H = 46;
+  const RISE_D = 22;
+  const offset = new THREE.Vector3();
+  const portalPosition = base.clone().add(new THREE.Vector3(1.25, 1.25, 0).addScaledVector(awayFromNeighbour, 1.2));
 
   let t = 0;
-  let lift = 0;
-  let back = 0;
   let lastLift = 0;
   const hand = new THREE.Vector3();
   const tmp = new THREE.Vector3();
   const camPos = new THREE.Vector3();
 
   function writeThread(drawn, sag) {
-    // hand: in front of the visitor, at chest height, on the moving island
-    hand.set(base.x + 0.22, lift + 1.15, base.z + back - 0.35);
     for (let i = 0; i <= THREAD_SEGMENTS; i++) {
       const u = (i / THREAD_SEGMENTS) * drawn;
       tmp.lerpVectors(hand, theirPhone, u);
@@ -417,6 +499,9 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
     threadGeo.attributes.position.needsUpdate = true;
   }
 
+  const carried = new THREE.Vector3();
+  let playerX = base.x;
+  let playerZ = base.z;
   return {
     object3D: group,
     portalPosition,
@@ -428,30 +513,32 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
       if (camera) camera.getWorldPosition(camPos);
       waterUniforms.uCam.value.copy(camPos);
 
-      // the neighbour and their light
-      const nb = smooth(clamp01((t - 6) / 2.5));
-      theirs.visible = nb > 0;
-      theirGlow.material.opacity = nb;
-      waterUniforms.uRingB_on.value = nb;
-
-      // the island rises and drifts back
       const rise = smooth(clamp01((t - RISE_START) / RISE_DURATION));
-      lift = rise * RISE_HEIGHT;
-      back = rise * RISE_BACK;
-      mine.position.set(base.x, base.y + lift, base.z + back);
-      portals.position.set(0, lift, back);
+      offset.copy(awayFromNeighbour).multiplyScalar(rise * RISE_D).setY(rise * RISE_H);
+      portals.position.copy(offset);
+      if (rise > 0 && !slabSet) {
+        // it rises from wherever the visitor is standing
+        slabStart.set(playerX, groundY - 0.1, playerZ);
+        slabSet = true;
+      }
+      slab.visible = slabSet;
+      if (slabSet) slab.position.copy(slabStart).add(offset);
 
-      // the thread is drawn out, then hangs and stretches
-      const drawn = smooth(clamp01((t - 9) / 3.5));
+      // once above the rocks: the neighbour, then the thread
+      const nb = smooth(clamp01((offset.y - 8) / 3));
+      neighbour.visible = nb > 0;
+      theirGlow.material.opacity = nb;
+
+      hand.set(playerX + 0.22, groundY + offset.y + 1.15, playerZ - 0.35);
+      const drawn = smooth(clamp01((offset.y - 10) / 5));
       thread.visible = halo.visible = drawn > 0;
-      if (drawn > 0) writeThread(drawn, 0.3 * (1 - rise));
+      if (drawn > 0) writeThread(drawn, 0.6 * (1 - rise));
 
-      // lights across the water come on as the view opens
-      lightUniforms.uProgress.value = rise > 0 ? 0.02 + rise * 1.0 : -1;
+      lightUniforms.uProgress.value = rise > 0 ? 0.02 + rise : -1;
       waterUniforms.uLights.value = rise;
-      fog.density = THREE.MathUtils.lerp(0.11, 0.0012, smooth(clamp01((t - 6) / 8)) * 0.35 + rise * 0.65);
+      fog.density = THREE.MathUtils.lerp(0.03, 0.0012, rise);
 
-      // comfort vignette follows the speed of the rise
+      const lift = offset.y;
       const speed = Math.abs(lift - lastLift) / Math.max(delta, 1e-3);
       lastLift = lift;
       if (camera && vignetteParent !== camera) {
@@ -462,19 +549,37 @@ export function createIslandsOfLight({ scene, portals, spawn, renderer }) {
       const target = Math.min(speed / 1.6, 1) * 0.75;
       vignetteUniforms.uStrength.value += (target - vignetteUniforms.uStrength.value) * Math.min(delta * 3, 1);
     },
-    // Keep the visitor on their island, standing on it as it rises.
+    // Keep the visitor on their island (an oval a little inside its rocks),
+    // carried with it as it rises.
     resolveCollision(playerRig) {
-      const cx = base.x;
-      const cz = base.z + back;
-      const dx = playerRig.position.x - cx;
-      const dz = playerRig.position.z - cz;
-      const d = Math.hypot(dx, dz);
-      const limit = ISLAND_RADIUS - 0.45;
-      if (d > limit) {
-        playerRig.position.x = cx + (dx / d) * limit;
-        playerRig.position.z = cz + (dz / d) * limit;
+      if (slabSet) {
+        // on the rising slab: ride along with it, and stay on it
+        const cx = slabStart.x + offset.x;
+        const cz = slabStart.z + offset.z;
+        const dx = playerRig.position.x + (offset.x - carried.x) - cx;
+        const dz = playerRig.position.z + (offset.z - carried.z) - cz;
+        const d = Math.hypot(dx, dz);
+        const k = d > SLAB_RADIUS ? SLAB_RADIUS / d : 1;
+        playerRig.position.x = cx + dx * k;
+        playerRig.position.z = cz + dz * k;
+      } else {
+        // on her island's sand: an oval a little inside its rocks
+        const cx = mineCenter.x;
+        const cz = mineCenter.z;
+        const rx = mineHalf.x * 0.8;
+        const rz = mineHalf.z * 0.8;
+        const nx = (playerRig.position.x - cx) / rx;
+        const nz = (playerRig.position.z - cz) / rz;
+        const k = Math.hypot(nx, nz);
+        if (k > 1) {
+          playerRig.position.x = cx + (nx / k) * rx;
+          playerRig.position.z = cz + (nz / k) * rz;
+        }
       }
-      playerRig.position.y = base.y + lift;
+      carried.copy(offset);
+      playerRig.position.y = groundY + offset.y;
+      playerX = playerRig.position.x;
+      playerZ = playerRig.position.z;
     },
     dispose() {
       vignetteParent?.remove(vignette);

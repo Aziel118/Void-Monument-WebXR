@@ -42,14 +42,15 @@ export const LEVELS = [
     lightScale: 0.45,
   },
   {
-    // Rebuilt in code from the participant's own account in the workshop:
-    // islands in dark water, phone lights becoming a starry sky (see
-    // world/p3Islands.js). The earlier rock-and-sand model (P3.glb) is no
-    // longer loaded; it stays in the model releases.
+    // Her islands (P3.glb) at night, with the sequence from the
+    // participant's own account in the workshop: the visitor's island rises
+    // until the phone lights on the water become a starry sky (see
+    // world/p3Islands.js). The daytime sky and reflection HDR are replaced
+    // by a night colour.
     id: 'p3',
     title: 'P3',
-    glb: null,
-    spawn: [0, 0, 0],
+    glb: '/models/P3.glb',
+    spawn: [0, 0, 3],
     color: 0x4dabf7,
     sky: { type: 'color', color: 0x04050a },
     lightScale: 0.12,
