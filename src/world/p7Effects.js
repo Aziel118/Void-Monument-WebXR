@@ -12,9 +12,8 @@ import { makeGlowTexture } from './portal.js';
 //    sphere floating in the air (mis-named "Cube" in the hierarchy); its
 //    position is handed back to sceneManager so the portal marker sits
 //    exactly where Unity put it.
-//  - the tree ("Tree" material) dissolves into particles under the
-//    crosshair - the original project had a stub TreeDissolveEffect.cs with
-//    no implementation, so this recreates the intended effect from scratch.
+//  - the tree ("Tree" material) comes apart into fine particles from its
+//    branch tips inward while you look at it (see setupTreeDissolve).
 
 function findMeshesByMaterialName(root, name) {
   const meshes = [];
@@ -265,185 +264,207 @@ export function createBubbleField(volumeMeshes, groundY) {
   return { object3D: instanced, update, resolveCollision, dispose };
 }
 
-// Crosshair-hover interaction: while the player is looking at the tree, it
-// fades out while a burst of particles fades in to take its place, then
-// reverses when they look away - reusing the same crosshair-raycast idiom
-// as the portal "look at it to select" interaction, just continuous instead
-// of click-triggered.
+// Crosshair-hover interaction, reworked from P7's own feedback (23 Dec):
+//  - "the tree's original form should stay, the particles spreading out
+//    gradually, step by step": the tree no longer fades as a whole. It comes
+//    apart from the branch tips inward, a ragged edge moving slowly down
+//    the branches, each piece turning into particles right where it was;
+//  - "after it dissolves, keep some solid tree, not all of it gone": the
+//    edge stops part way, so the trunk and main branches always remain;
+//  - "the particles feel too coarse": many more, much finer particles;
+//  - "新绿 is the first tender green of the buds after spring rain": the
+//    particles and the dissolving edge are that yellow-green.
+// Particles move entirely in the shader (no per-frame loop over them).
+const BUD_GREEN = new THREE.Color(0xb4e86a);
+const CUT = 0.5; // fully dissolved, the outer half of each tree (its farthest-reaching parts) is gone
+
 export function setupTreeDissolve(root) {
   const treeMeshes = findMeshesByMaterialName(root, 'Tree');
   if (treeMeshes.length === 0) return null;
 
-  const sharedMaterial = treeMeshes[0].material.clone();
-  sharedMaterial.transparent = true;
-  sharedMaterial.opacity = 1;
-  sharedMaterial.name = 'p7-tree-dissolving';
-  treeMeshes.forEach((mesh) => {
-    mesh.material = sharedMaterial;
-  });
-
-  const box = new THREE.Box3();
-  treeMeshes.forEach((mesh) => box.union(new THREE.Box3().setFromObject(mesh)));
-  const center = box.getCenter(new THREE.Vector3());
-
-  // Sample real vertex positions (world space) instead of filling the
-  // bounding box at random, so the burst traces the tree's actual branching
-  // silhouette - then push each sample outward from the tree's center by a
-  // *randomized* amount (not one fixed shell) so the result reads as a
-  // voluminous particle mass wrapping the tree, not a thin, gappy outline.
-  const MAX_SAMPLES_PER_MESH = 9000;
-  const samplePoints = [];
+  // "tip": how far out along its tree each vertex is, 0 at the base of the
+  // trunk, 1 at the farthest branch tip, measured per tree.
+  root.updateMatrixWorld(true);
+  const samples = [];
   const v = new THREE.Vector3();
   treeMeshes.forEach((mesh) => {
-    mesh.updateWorldMatrix(true, false);
-    const posAttr = mesh.geometry.attributes.position;
-    const step = Math.max(1, Math.floor(posAttr.count / MAX_SAMPLES_PER_MESH));
-    for (let i = 0; i < posAttr.count; i += step) {
-      v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
-      samplePoints.push(v.clone());
+    const geo = mesh.geometry = mesh.geometry.clone();
+    const pos = geo.attributes.position;
+    const box = new THREE.Box3().setFromObject(mesh);
+    const base = new THREE.Vector3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
+    const world = new Float32Array(pos.count * 3);
+    let maxD = 1e-3;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      world.set([v.x, v.y, v.z], i * 3);
+      maxD = Math.max(maxD, v.distanceTo(base));
+    }
+    // by rank, not raw distance: the dissolve then eats into the tree at an
+    // even pace, whatever shape the branches spread in
+    const dist = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromArray(world, i * 3);
+      dist[i] = v.distanceTo(base) / maxD;
+    }
+    const order = Array.from(dist.keys()).sort((a, b) => dist[a] - dist[b]);
+    const tip = new Float32Array(pos.count);
+    order.forEach((vi, rank) => { tip[vi] = rank / Math.max(1, pos.count - 1); });
+    geo.setAttribute('tip', new THREE.BufferAttribute(tip, 1));
+    // particle sources: only the part that can come apart
+    const step = Math.max(1, Math.floor(pos.count / 14000));
+    for (let i = 0; i < pos.count; i += step) {
+      if (tip[i] < 1 - CUT - 0.02) continue;
+      samples.push({ x: world[i * 3], y: world[i * 3 + 1], z: world[i * 3 + 2], tip: tip[i], bx: base.x, bz: base.z });
     }
   });
 
-  // Dense and voluminous enough that hovering the tree reads as "packed
-  // with particles", not a sparse haze you can see through to empty air.
-  const count = Math.min(26000, samplePoints.length * 3) || 1;
-  const basePositions = new Float32Array(count * 3);
-  const phases = new Float32Array(count);
-  const driftSpeeds = new Float32Array(count);
-  // Cylindrical coordinates (around the tree's vertical axis) so the
-  // dissolve can wind particles around that axis as they peel off, instead
-  // of just fading/wobbling in place.
-  const baseRadius = new Float32Array(count);
-  const baseAngle = new Float32Array(count);
-  const baseHeight = new Float32Array(count);
-  const spiralDir = new Float32Array(count);
-  const spiralAmount = new Float32Array(count);
-  // How far each *source* vertex sits from the tree's center, used below to
-  // stagger the reveal so branch tips (the farthest points) turn to
-  // particles first and the wave of dissolve works inward toward the trunk.
-  const revealAt = new Float32Array(count);
+  // --- the tree: solid, with a ragged edge eating in from the tips ---
+  const uniforms = {
+    uCut: { value: 1.2 }, // tip level above which the tree is gone (>1: nothing gone)
+    uBud: { value: BUD_GREEN.clone() },
+  };
+  const treeMaterial = treeMeshes[0].material.clone();
+  treeMaterial.name = 'p7-tree-dissolving';
+  treeMaterial.transparent = false;
+  treeMaterial.opacity = 1;
+  treeMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.uCut = uniforms.uCut;
+    shader.uniforms.uBud = uniforms.uBud;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float tip;\nvarying float vTip;\nvarying vec3 vTreeWorld;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTip = tip;\nvTreeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uCut;
+uniform vec3 uBud;
+varying float vTip;
+varying vec3 vTreeWorld;
+float treeHash(vec3 p) {
+  return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+// smooth value noise, so the edge is ragged but organic, not blocky
+float treeNoise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(treeHash(i), treeHash(i + vec3(1, 0, 0)), f.x), mix(treeHash(i + vec3(0, 1, 0)), treeHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(treeHash(i + vec3(0, 0, 1)), treeHash(i + vec3(1, 0, 1)), f.x), mix(treeHash(i + vec3(0, 1, 1)), treeHash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  // a ragged, grainy edge rather than a clean slice
+  float grain = treeNoise(vTreeWorld * 0.9) * 0.07 + treeNoise(vTreeWorld * 4.0) * 0.025;
+  float edge = uCut - (vTip + grain);
+  if (edge < 0.0) discard;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  // the last sliver before it comes apart glows bud green
+  totalEmissiveRadiance += uBud * (1.0 - smoothstep(0.0, 0.025, edge)) * step(uCut, 1.0) * 1.2;`);
+  };
+  treeMaterial.customProgramCacheKey = () => 'p7-tree-tip-dissolve';
+  treeMeshes.forEach((mesh) => { mesh.material = treeMaterial; });
 
-  let maxDist = 0.001;
-  const distFromCenter = samplePoints.map((p) => p.distanceTo(center));
-  distFromCenter.forEach((d) => {
-    if (d > maxDist) maxDist = d;
-  });
-
-  const REVEAL_SPAN = 0.8; // stagger reveal across the first 80% of the dissolve; last 20% is settle/spread
-  for (let i = 0; i < count; i++) {
-    const sourceIndex = Math.floor(Math.random() * samplePoints.length);
-    const source = samplePoints[sourceIndex] || center;
-    // A modest, uniform expansion once fully dissolved keeps the particle
-    // cloud clearly tree-shaped (not scattered into a shapeless haze) while
-    // still visibly reaching further out into the surrounding space than
-    // the original branch surface did.
-    const expansion = 1.05 + Math.random() * 0.4;
-    const p = source.clone().sub(center).multiplyScalar(expansion).add(center);
-    basePositions[i * 3] = p.x;
-    basePositions[i * 3 + 1] = p.y;
-    basePositions[i * 3 + 2] = p.z;
-    phases[i] = Math.random() * Math.PI * 2;
-    driftSpeeds[i] = 0.4 + Math.random() * 0.5;
-
-    const dx = p.x - center.x;
-    const dz = p.z - center.z;
-    baseRadius[i] = Math.sqrt(dx * dx + dz * dz);
-    baseAngle[i] = Math.atan2(dz, dx);
-    baseHeight[i] = p.y;
-    spiralDir[i] = Math.random() < 0.5 ? 1 : -1;
-    spiralAmount[i] = 0.5 + Math.random() * 0.9; // transient winding while actively dissolving
-
-    const tipFactor = THREE.MathUtils.clamp((distFromCenter[sourceIndex] || 0) / maxDist, 0, 1);
-    revealAt[i] = (1 - tipFactor) * REVEAL_SPAN + (Math.random() - 0.5) * 0.05; // small per-particle jitter, not a hard front
+  // --- the particles: fine bud-green motes leaving the edge and drifting
+  //     slowly outward and up, thinning as they go ---
+  const COUNT = Math.min(60000, samples.length * 4) || 1;
+  const pos = new Float32Array(COUNT * 3);
+  const tipAttr = new Float32Array(COUNT);
+  const dir = new Float32Array(COUNT * 3);
+  const seed = new Float32Array(COUNT);
+  for (let i = 0; i < COUNT; i++) {
+    const sm = samples[Math.floor(Math.random() * samples.length)];
+    pos.set([sm.x + (Math.random() - 0.5) * 0.25, sm.y + (Math.random() - 0.5) * 0.25, sm.z + (Math.random() - 0.5) * 0.25], i * 3);
+    tipAttr[i] = sm.tip;
+    // away from the trunk and gently up, each a little different
+    const out = new THREE.Vector3(sm.x - sm.bx, 0, sm.z - sm.bz).normalize();
+    out.x += (Math.random() - 0.5) * 0.9;
+    out.z += (Math.random() - 0.5) * 0.9;
+    out.y = 0.35 + Math.random() * 0.6;
+    out.normalize();
+    dir.set([out.x, out.y, out.z], i * 3);
+    seed[i] = Math.random();
   }
-  const positions = basePositions.slice();
-  const colors = new Float32Array(count * 3); // used purely as a per-particle brightness/visibility multiplier
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const burstMaterial = new THREE.PointsMaterial({
-    size: 0.55,
-    map: makeGlowTexture(),
-    color: 0x4ade80, // fresh green
-    vertexColors: true, // per-particle visibility below rides on this (additive blending: black = invisible)
+  geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geometry.setAttribute('tip', new THREE.BufferAttribute(tipAttr, 1));
+  geometry.setAttribute('dir', new THREE.BufferAttribute(dir, 3));
+  geometry.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  const particleMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uCut: uniforms.uCut,
+      uTime: { value: 0 },
+      uColor: { value: BUD_GREEN.clone() },
+      uMap: { value: makeGlowTexture() },
+      uScale: { value: 600 },
+    },
+    vertexShader: `
+      attribute float tip;
+      attribute vec3 dir;
+      attribute float seed;
+      uniform float uCut;
+      uniform float uTime;
+      uniform float uScale;
+      varying float vAlpha;
+      void main() {
+        // how long ago (in tip units) the edge passed this mote's source
+        float gone = tip - uCut;
+        float life = clamp(gone / 0.32, 0.0, 1.0);
+        vec3 p = position;
+        if (gone > 0.0) {
+          float travel = life * (4.0 + seed * 6.0);
+          p += dir * travel;
+          // a slow, airy drift
+          p.x += sin(uTime * (0.25 + seed * 0.3) + seed * 40.0) * 0.35 * life;
+          p.y += sin(uTime * (0.2 + seed * 0.25) + seed * 17.0) * 0.25 * life;
+          p.z += cos(uTime * (0.22 + seed * 0.3) + seed * 29.0) * 0.35 * life;
+        }
+        // appear at the edge, then thin out as they spread
+        vAlpha = gone > 0.0 ? smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.55, 1.0, life)) : 0.0;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = max(1.5, (0.08 + seed * 0.08) * uScale / -mv.z);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform sampler2D uMap;
+      varying float vAlpha;
+      void main() {
+        if (vAlpha <= 0.001) discard;
+        vec4 t = texture2D(uMap, gl_PointCoord);
+        gl_FragColor = vec4(uColor * (0.85 + 0.4 * t.r), t.a * vAlpha * 0.9);
+      }`,
     transparent: true,
-    opacity: 0.95,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    // tinted, not added: added light vanishes against the bright sky
+    blending: THREE.NormalBlending,
   });
-  const burst = new THREE.Points(geometry, burstMaterial);
+  const burst = new THREE.Points(geometry, particleMaterial);
   burst.name = 'p7-tree-burst';
   burst.frustumCulled = false;
 
   const screenCenter = new THREE.Vector2(0, 0);
-  let dissolve = 0;
-  let targetDissolve = 0;
-  let twistEnergy = 0; // rises while dissolve is actively changing, decays once it settles
+  let dissolve = 0; // 0 whole tree .. 1 dissolved as far as it goes
   let elapsed = 0;
-  const REVEAL_BAND = 0.08;
 
   function update(delta, raycaster, camera) {
     elapsed += delta;
+    particleMaterial.uniforms.uTime.value = elapsed;
     raycaster.setFromCamera(screenCenter, camera);
-    const hits = raycaster.intersectObjects(treeMeshes, false);
-    targetDissolve = hits.length > 0 ? 1 : 0;
-
-    const prevDissolve = dissolve;
-    // Slow, deliberate dissipation rather than a quick crossfade - "the
-    // branches slowly come apart" rather than "flicker into dust".
-    const rate = targetDissolve > dissolve ? 1.1 : 1.6;
-    dissolve = THREE.MathUtils.damp(dissolve, targetDissolve, rate, delta);
-    if (Math.abs(dissolve - targetDissolve) < 0.01) dissolve = targetDissolve;
-
-    // The coiling/winding motion is transient: strong while dissolve is
-    // actively moving, fading to ~0 once it settles (fully dissolved or
-    // fully reformed) so the settled particle cloud sits still in its
-    // tree-shaped arrangement instead of endlessly spinning apart.
-    const changing = Math.abs(dissolve - prevDissolve) > 0.0004;
-    twistEnergy = THREE.MathUtils.damp(twistEnergy, changing ? 1 : 0, changing ? 4 : 1.2, delta);
-
-    sharedMaterial.opacity = 1 - dissolve * 0.95;
-
-    if (dissolve > 0.005 || twistEnergy > 0.01) {
-      const posAttr = geometry.attributes.position;
-      const colorAttr = geometry.attributes.color;
-      for (let i = 0; i < count; i++) {
-        const idx = i * 3;
-
-        // Smooth 0->1 band around this particle's reveal point, so tips
-        // (low revealAt) light up first and the trunk-side particles
-        // (high revealAt) catch up as dissolve keeps climbing.
-        const t = THREE.MathUtils.clamp(
-          (dissolve - (revealAt[i] - REVEAL_BAND)) / (REVEAL_BAND * 2),
-          0,
-          1
-        );
-        const visibility = t * t * (3 - 2 * t); // smoothstep
-
-        const twist = spiralDir[i] * spiralAmount[i] * twistEnergy;
-        const angle = baseAngle[i] + twist;
-        const radius = baseRadius[i] * (1 + 0.18 * dissolve);
-        const wobble = 0.15 * visibility;
-        const rise = dissolve * 0.9 * (0.4 + 0.6 * Math.sin(phases[i]));
-
-        posAttr.array[idx] = center.x + Math.cos(angle) * radius + Math.sin(elapsed * driftSpeeds[i] + phases[i]) * wobble;
-        posAttr.array[idx + 1] =
-          baseHeight[i] + rise + Math.sin(elapsed * driftSpeeds[i] * 0.8 + phases[i] * 1.3) * wobble;
-        posAttr.array[idx + 2] = center.z + Math.sin(angle) * radius + Math.cos(elapsed * driftSpeeds[i] + phases[i]) * wobble;
-
-        colorAttr.array[idx] = visibility;
-        colorAttr.array[idx + 1] = visibility;
-        colorAttr.array[idx + 2] = visibility;
-      }
-      posAttr.needsUpdate = true;
-      colorAttr.needsUpdate = true;
-    }
+    const looking = raycaster.intersectObjects(treeMeshes, false).length > 0;
+    // a steady, gradual pace: about 14 s to come apart as far as it goes,
+    // about 20 s to grow back once you look away
+    dissolve = THREE.MathUtils.clamp(dissolve + (looking ? delta / 14 : -delta / 20), 0, 1);
+    const eased = dissolve * dissolve * (3 - 2 * dissolve);
+    uniforms.uCut.value = dissolve <= 0 ? 1.2 : 1.02 - eased * CUT;
+    // point size follows the canvas height so motes stay fine at any size
+    const h = camera.isArrayCamera ? 1600 : (raycaster.camera?.view?.height || window.innerHeight);
+    particleMaterial.uniforms.uScale.value = h * 0.9;
   }
 
   function dispose() {
-    sharedMaterial.dispose();
+    treeMaterial.dispose();
     geometry.dispose();
-    burstMaterial.dispose();
+    particleMaterial.dispose();
   }
 
   return { object3D: burst, update, dispose };
