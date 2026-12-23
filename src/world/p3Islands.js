@@ -254,7 +254,7 @@ const ISLAND_NAME = /^Aset_rock_assembly_M_udxmahefa/;
 const OTHER_ISLAND_NAME = /^Aset_rock_assembly/;
 const LAKE_NAME = 'Plane';
 
-export function createIslandsOfLight({ scene, portals, spawn, root }) {
+export function createIslandsOfLight({ scene, portals, spawn, root, getHand }) {
   const group = new THREE.Group();
   group.name = 'p3-islands-of-light';
   const disposables = [];
@@ -613,15 +613,31 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   );
   group.add(theirGlow);
 
-  // The red thread, from just in front of the visitor to the neighbour's
-  // phone: a real cord with thickness (a 1-pixel line all but disappears in
-  // a headset), unlit so it stays red in the dark, with a faint glow around it.
-  const THREAD_SEGMENTS = 48;
+  // The red thread, from the visitor's own hand (the phone in it, in the
+  // headset) to the neighbour's phone. It is a cord whose thickness grows
+  // with distance so it never thins below a couple of pixels: a fixed thin
+  // tube breaks up into dashes far away. Drawn over everything, so rocks,
+  // sand or water between the two of them never cut it.
+  const THREAD_SEGMENTS = 64;
+  const SIDES = 6;
   const threadCurvePoints = Array.from({ length: THREAD_SEGMENTS + 1 }, () => new THREE.Vector3());
-  const threadCurve = new THREE.CatmullRomCurve3(threadCurvePoints);
-  // Drawn over everything, so rocks, sand or water between the two of them
-  // never cut it into pieces: the connection stays whole end to end.
-  const threadMat = track(new THREE.MeshBasicMaterial({ color: THREAD_RED, depthTest: false, depthWrite: false, transparent: true }));
+  function cordGeometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((THREAD_SEGMENTS + 1) * SIDES * 3), 3));
+    const index = [];
+    for (let i = 0; i < THREAD_SEGMENTS; i++) {
+      for (let k = 0; k < SIDES; k++) {
+        const a0 = i * SIDES + k;
+        const a1 = i * SIDES + ((k + 1) % SIDES);
+        const b0 = a0 + SIDES;
+        const b1 = a1 + SIDES;
+        index.push(a0, b0, a1, a1, b0, b1);
+      }
+    }
+    g.setIndex(index);
+    return track(g);
+  }
+  const threadMat = track(new THREE.MeshBasicMaterial({ color: THREAD_RED, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide }));
   const haloMat = track(
     new THREE.MeshBasicMaterial({
       color: THREAD_RED,
@@ -629,17 +645,69 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
       opacity: 0.16,
       depthTest: false,
       depthWrite: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     })
   );
-  const thread = new THREE.Mesh(new THREE.BufferGeometry(), threadMat);
-  const halo = new THREE.Mesh(new THREE.BufferGeometry(), haloMat);
+  const thread = new THREE.Mesh(cordGeometry(), threadMat);
+  const halo = new THREE.Mesh(cordGeometry(), haloMat);
   thread.frustumCulled = halo.frustumCulled = false;
   thread.renderOrder = 20;
   halo.renderOrder = 19;
   thread.visible = halo.visible = false;
   group.add(thread, halo);
-  disposables.push({ dispose: () => (thread.geometry.dispose(), halo.geometry.dispose()) });
+  const tangent = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
+  const bin = new THREE.Vector3();
+  const upY = new THREE.Vector3(0, 1, 0);
+  function writeCord(mesh, scale, minRadius) {
+    const arr = mesh.geometry.attributes.position.array;
+    for (let i = 0; i <= THREAD_SEGMENTS; i++) {
+      const p = threadCurvePoints[i];
+      const q = threadCurvePoints[Math.min(i + 1, THREAD_SEGMENTS)];
+      const o = threadCurvePoints[Math.max(i - 1, 0)];
+      tangent.subVectors(q, o);
+      if (tangent.lengthSq() < 1e-10) tangent.set(1, 0, 0);
+      tangent.normalize();
+      nrm.crossVectors(tangent, upY);
+      if (nrm.lengthSq() < 1e-6) nrm.set(1, 0, 0);
+      nrm.normalize();
+      bin.crossVectors(tangent, nrm).normalize();
+      // about 1.5 pixels wide wherever it is, never thinner than minRadius
+      const radius = Math.max(minRadius, p.distanceTo(camPos) * 0.0013) * scale;
+      for (let k = 0; k < SIDES; k++) {
+        const a = (k / SIDES) * Math.PI * 2;
+        const c = Math.cos(a) * radius;
+        const s2 = Math.sin(a) * radius;
+        const j = (i * SIDES + k) * 3;
+        arr[j] = p.x + nrm.x * c + bin.x * s2;
+        arr[j + 1] = p.y + nrm.y * c + bin.y * s2;
+        arr[j + 2] = p.z + nrm.z * c + bin.z * s2;
+      }
+    }
+    mesh.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // In the headset, the visitor holds a phone of their own, its screen lit:
+  // one of the people on the islands. The thread starts from it.
+  const myPhone = new THREE.Group();
+  {
+    const body = new THREE.Mesh(track(new THREE.BoxGeometry(0.07, 0.008, 0.14)), track(new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6 })));
+    const screen = new THREE.Mesh(track(new THREE.PlaneGeometry(0.062, 0.128)), track(new THREE.MeshBasicMaterial({ color: PHONE_LIGHT })));
+    screen.rotation.x = -Math.PI / 2;
+    screen.position.y = 0.0045;
+    const glow = new THREE.Sprite(
+      track(new THREE.SpriteMaterial({ map: glowTexture(), color: PHONE_LIGHT, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }))
+    );
+    glow.scale.setScalar(0.35);
+    glow.position.y = 0.02;
+    myPhone.add(body, screen, glow);
+    // held in the palm, screen turned up toward the face
+    myPhone.position.set(0, 0.03, -0.02);
+    myPhone.rotation.x = 0.55;
+  }
+  let phoneHolder = null;
+  const phoneTip = new THREE.Vector3();
 
   // Comfort vignette while the island moves.
   const vignetteUniforms = { uStrength: { value: 0 } };
@@ -698,10 +766,8 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
       threadCurvePoints[i].lerpVectors(hand, theirPhone, u);
       threadCurvePoints[i].y -= Math.sin(Math.PI * u) * sag;
     }
-    thread.geometry.dispose();
-    halo.geometry.dispose();
-    thread.geometry = new THREE.TubeGeometry(threadCurve, THREAD_SEGMENTS, 0.01, 6, false);
-    halo.geometry = new THREE.TubeGeometry(threadCurve, THREAD_SEGMENTS, 0.026, 6, false);
+    writeCord(thread, 1, 0.006);
+    writeCord(halo, 2.6, 0.006);
   }
 
   const carried = new THREE.Vector3();
@@ -734,14 +800,25 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
       theirGlow.material.opacity = 1;
 
-      // the thread starts a little in front of the visitor, at chest height
-      if (camera) {
+      // the thread starts from the visitor: the phone in their hand in the
+      // headset; on a screen, from their chest, just below the view, so it
+      // comes out of them rather than out of the air
+      const holder = getHand?.() || null;
+      if (holder !== phoneHolder) {
+        myPhone.removeFromParent();
+        if (holder) holder.add(myPhone);
+        phoneHolder = holder;
+      }
+      if (holder) {
+        myPhone.getWorldPosition(phoneTip);
+        hand.copy(phoneTip);
+      } else if (camera) {
         camera.getWorldDirection(look);
         look.y = 0;
         if (look.lengthSq() < 1e-6) look.set(0, 0, -1);
         look.normalize();
-        hand.copy(camPos).addScaledVector(look, 0.7);
-        hand.y -= 0.45;
+        hand.copy(camPos).addScaledVector(look, 0.18);
+        hand.y -= 0.62;
       } else {
         hand.set(playerX, groundY + offset.y + 1.15, playerZ);
       }
@@ -792,6 +869,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     },
     dispose() {
       vignetteParent?.remove(vignette);
+      myPhone.removeFromParent();
       portals.position.set(0, 0, 0);
       mine.position.copy(mineLocal);
       if (scene.fog === fog) scene.fog = null;

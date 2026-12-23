@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { createControllerHand, createTrackedHand, recolourTrackedHand } from './hands.js';
 import { findPortalRoot } from '../world/portal.js';
 
 const tempMatrix = new THREE.Matrix4();
@@ -9,7 +9,6 @@ const tempMatrix = new THREE.Matrix4();
 // to teleport) and ray-based selection of a target (here: portals instead of
 // XRI's UI buttons).
 export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
-  const controllerModelFactory = new XRControllerModelFactory();
 
   const rayGeometry = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0, 0, 0),
@@ -25,6 +24,8 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
 
   const raycaster = new THREE.Raycaster();
   const controllers = [];
+  const grips = [];
+  const trackedHands = [];
   const state = {
     teleportMarker,
     activeController: null,
@@ -59,7 +60,8 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
   for (let i = 0; i < 2; i++) {
     const controller = renderer.xr.getController(i);
     controllers.push(controller);
-    const line = new THREE.Line(rayGeometry, new THREE.LineBasicMaterial({ color: 0xffffff }));
+    // a soft pointer ray, quieter than the scenes it points into
+    const line = new THREE.Line(rayGeometry, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
     line.name = 'ray';
     line.scale.z = 5;
     controller.add(line);
@@ -74,12 +76,49 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
     controller.addEventListener('disconnected', () => { controller.userData.connected = false; });
     playerRig.add(controller);
 
+    // the visitor's hand, in place of the controller's model
     const grip = renderer.xr.getControllerGrip(i);
-    grip.add(controllerModelFactory.createControllerModel(grip));
+    grip.addEventListener('connected', (event) => {
+      const handedness = event.data?.handedness || 'right';
+      grip.userData.handedness = handedness;
+      grip.userData.connected = true;
+      grip.getObjectByName('ink-hand')?.removeFromParent();
+      if (!event.data?.hand) grip.add(createControllerHand(handedness));
+    });
+    grip.addEventListener('disconnected', () => {
+      grip.userData.connected = false;
+      grip.getObjectByName('ink-hand')?.removeFromParent();
+    });
+    grips.push(grip);
     playerRig.add(grip);
+
+    // with hand tracking, the tracked hand itself
+    const xrHand = renderer.xr.getHand(i);
+    const handModel = createTrackedHand(xrHand);
+    xrHand.add(handModel);
+    xrHand.addEventListener('connected', (event) => {
+      xrHand.userData.handedness = event.data?.handedness || 'right';
+      xrHand.userData.connected = true;
+    });
+    xrHand.addEventListener('disconnected', () => {
+      xrHand.userData.connected = false;
+    });
+    trackedHands.push({ xrHand, handModel });
+    playerRig.add(xrHand);
   }
 
+  // Where the visitor's (preferably right) hand is, for anything that should
+  // be held in it: the controller grip, or the wrist of a tracked hand.
+  state.getHandAnchor = () => {
+    const pick = (list) => list.find((o) => o.userData.connected && o.userData.handedness === 'right') || list.find((o) => o.userData.connected);
+    const grip = pick(grips);
+    if (grip) return grip;
+    const tracked = pick(trackedHands.map((h) => h.xrHand));
+    return tracked ? tracked.joints?.wrist || tracked : null;
+  };
+
   state.update = () => {
+    trackedHands.forEach(({ xrHand, handModel }) => xrHand.userData.connected && recolourTrackedHand(handModel));
     const controller = state.activeController;
     if (!controller) {
       teleportMarker.visible = false;

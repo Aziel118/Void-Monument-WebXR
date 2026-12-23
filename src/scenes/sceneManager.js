@@ -353,7 +353,13 @@ export class SceneManager {
         this.content.add(stars.object3D);
         this._activeEffects.push(stars);
 
-        const islands = createIslandsOfLight({ scene: this.scene, portals: this.portals, spawn: spawn.position, root });
+        const islands = createIslandsOfLight({
+          scene: this.scene,
+          portals: this.portals,
+          spawn: spawn.position,
+          root,
+          getHand: () => this.getHandAnchor?.(),
+        });
         if (islands) {
           const look = islands.faceTarget.clone().sub(spawn.position).setY(0).normalize();
           spawn = { position: spawn.position, forward: look };
