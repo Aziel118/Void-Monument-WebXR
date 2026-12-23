@@ -665,9 +665,8 @@ export function createWatchedRoom(root, classified, spawn) {
 
   // --- loose eyes hanging in the mist, all turning to you, blinking ---
   const eyeTex = drawnEyeTexture();
-  const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, fog: true });
-  const eyeGeo = new THREE.PlaneGeometry(1, 0.5);
-  disposables.push(eyeTex, eyeMat, eyeGeo);
+  const eyeMat = new THREE.SpriteMaterial({ map: eyeTex, transparent: true, alphaTest: 0.02, fog: true });
+  disposables.push(eyeTex, eyeMat);
   const watchers = [];
   for (let tries = 0; watchers.length < 70 && tries < 2000; tries++) {
     const a = rand(0, Math.PI * 2);
@@ -676,10 +675,10 @@ export function createWatchedRoom(root, classified, spawn) {
     const z = coneCentre.z + Math.sin(a) * r;
     if (!inRoom(x, z)) continue;
     if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
-    const mesh = new THREE.Mesh(eyeGeo, eyeMat);
+    const mesh = new THREE.Sprite(eyeMat);
     const size = rand(0.28, 0.7);
     mesh.position.set(x, floorY + rand(1.0, 6.5), z);
-    mesh.scale.set(size, size, 1);
+    mesh.scale.set(size, size * 0.5, 1);
     group.add(mesh);
     watchers.push({ mesh, size, base: mesh.position.y, phase: rand(0, 6), nextBlink: rand(1, 8), blink: 0 });
   }
@@ -876,12 +875,11 @@ export function createWatchedRoom(root, classified, spawn) {
 
       watchers.forEach((w) => {
         w.mesh.position.y = w.base + Math.sin(t * 0.4 + w.phase) * 0.08;
-        w.mesh.lookAt(eyePos);
         w.nextBlink -= delta;
         if (w.nextBlink <= 0) { w.blink = 0.18; w.nextBlink = rand(2, 9); }
         let open = 1;
         if (w.blink > 0) { w.blink -= delta; open = Math.abs((w.blink / 0.18) * 2 - 1); }
-        w.mesh.scale.set(w.size, w.size * Math.max(0.05, open), 1);
+        w.mesh.scale.set(w.size, w.size * 0.5 * Math.max(0.05, open), 1);
       });
 
       trackers.forEach((c) => {
