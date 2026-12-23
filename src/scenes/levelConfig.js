@@ -42,16 +42,17 @@ export const LEVELS = [
     lightScale: 0.45,
   },
   {
+    // Rebuilt in code from the participant's own account in the workshop:
+    // islands in dark water, phone lights becoming a starry sky (see
+    // world/p3Islands.js). The earlier rock-and-sand model (P3.glb) is no
+    // longer loaded; it stays in the model releases.
     id: 'p3',
     title: 'P3',
-    glb: '/models/P3.glb',
-    spawn: [0, 0, 3],
+    glb: null,
+    spawn: [0, 0, 0],
     color: 0x4dabf7,
-    sky: {
-      type: 'cube',
-      urls: ['/sky/p3/px.jpg', '/sky/p3/nx.jpg', '/sky/p3/py.jpg', '/sky/p3/ny.jpg', '/sky/p3/pz.jpg', '/sky/p3/nz.jpg'],
-    },
-    envHdr: '/hdr/kloppenheim_06_puresky_4k.hdr',
+    sky: { type: 'color', color: 0x04050a },
+    lightScale: 0.12,
   },
   { id: 'p4', title: 'P4', glb: '/models/P4.glb', spawn: [0, 0, 3], color: 0x69db7c },
   { id: 'p5', title: 'P5', glb: '/models/P5.glb', spawn: [0, 0, 3], color: 0xda77f2 },

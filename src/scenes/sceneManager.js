@@ -12,7 +12,8 @@ import {
   applyBloodSurface,
 } from '../world/p1Effects.js';
 import { createFingerThreads, createSunAtmosphere, createSightBoundary } from '../world/p2Effects.js';
-import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
+import { createStarDome } from '../world/p3Effects.js';
+import { createIslandsOfLight } from '../world/p3Islands.js';
 
 
 // Every exported scene carries Unity's XR Interaction Toolkit rig (XR Origin,
@@ -228,9 +229,12 @@ export class SceneManager {
     // only cleared once the new one is ready, and kept if the download fails.
     let root;
     try {
-      root = await loadLevelRoot(level.glb, (loaded, total) => {
-        if (token === this._loadToken) this.onLevelProgress?.(level, loaded, total);
-      });
+      // A level built entirely in code (P3 now) has no model to download.
+      root = level.glb
+        ? await loadLevelRoot(level.glb, (loaded, total) => {
+            if (token === this._loadToken) this.onLevelProgress?.(level, loaded, total);
+          })
+        : new THREE.Group();
     } catch (err) {
       console.error(`[SceneManager] Failed to load ${level.glb}`, err);
       if (token === this._loadToken) this.onLevelError?.(level, err);
@@ -276,7 +280,7 @@ export class SceneManager {
       position: new THREE.Vector3(level.spawn[0], level.spawn[1], level.spawn[2]),
       forward: new THREE.Vector3(0, 0, -1),
     };
-    if (!spawnTransform) {
+    if (!spawnTransform && level.glb) {
       console.warn(`[SceneManager] No "XR Origin" node found in ${level.glb}, falling back to configured spawn.`);
     }
 
@@ -343,23 +347,21 @@ export class SceneManager {
         }
       }
       if (level.id === 'p3') {
-        // The visible sky (cube map) was fine as-is; it's the separate HDR
-        // used for image-based lighting/reflections (a bright clear-sky HDR)
-        // that was overexposing every material's specular response. Turning
-        // that down per-material, rather than dimming the HDR texture
-        // itself, leaves the actual sky/background untouched.
-        root.traverse((obj) => {
-          if (obj.isMesh && obj.material && 'envMapIntensity' in obj.material) {
-            obj.material.envMapIntensity = 0.35;
-          }
-        });
-
+        // Islands of light (see p3Islands.js), under the existing twinkling stars.
         const stars = createStarDome();
         this.content.add(stars.object3D);
         this._activeEffects.push(stars);
 
-        const collision = createTerrainCollision(root);
-        if (collision) this._activeEffects.push(collision);
+        const islands = createIslandsOfLight({ scene: this.scene, portals: this.portals, spawn: spawn.position });
+        this.content.add(islands.object3D);
+        this._activeEffects.push(islands);
+        returnPortalOverride = {
+          position: islands.portalPosition,
+          color: level.color,
+          radius: 0.32,
+          emissiveIntensity: 0.6,
+          opacity: 0.3,
+        };
       }
     }
 

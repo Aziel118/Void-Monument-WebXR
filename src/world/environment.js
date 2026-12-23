@@ -233,6 +233,9 @@ export async function applyEnvironment(scene, level) {
     } else if (level.sky?.type === 'equirect') {
       scene.background = await loadEquirect(level.sky.url);
       backgroundApplied = true;
+    } else if (level.sky?.type === 'color') {
+      scene.background = new THREE.Color(level.sky.color);
+      backgroundApplied = true;
     }
   } catch (err) {
     console.warn(`[environment] Failed to load sky for ${level.id}, falling back to plain color`, err);
