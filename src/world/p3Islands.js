@@ -108,6 +108,7 @@ function waveNormals() {
   g.putImageData(img, 0, 0);
   normals = new THREE.CanvasTexture(c);
   normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
+  normals.anisotropy = 8;
   return normals;
 }
 
@@ -341,6 +342,21 @@ export function createIslandsOfLight({ scene, portals, spawn, root, getHand }) {
     lake.visible = false;
     disposables.push({ dispose: () => (lake.visible = true) });
   }
+  // One palette for the whole night: her islands' warm sand and rock are
+  // washed in the same cold moonlight as the water and sky (their textures
+  // kept, only tinted), so nothing reads as yellow against blue.
+  const MOONLIT = new THREE.Color(0x8794b4);
+  const tinted = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh || o === lake) return;
+    for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!mat?.color || tinted.has(mat)) continue;
+      tinted.add(mat);
+      const original = mat.color.clone();
+      mat.color.multiply(MOONLIT);
+      disposables.push({ dispose: () => mat.color.copy(original) });
+    }
+  });
   root.traverse((o) => {
     if (o.isMesh && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.15;
   });
@@ -404,13 +420,20 @@ export function createIslandsOfLight({ scene, portals, spawn, root, getHand }) {
     waterNormals: waveNormals(),
     sunDirection: moonDir,
     sunColor: 0xc9d6ff,
-    waterColor: 0x0b2c38,
-    distortionScale: 3.2,
+    waterColor: 0x0c2238,
+    distortionScale: 2.2,
     fog: true,
   });
   ocean.rotation.x = -Math.PI / 2;
   ocean.position.set(waterCenter.x, lakeY, waterCenter.z);
-  ocean.material.uniforms.size.value = 1.6;
+  ocean.material.uniforms.size.value = 0.7;
+  // Calm the waves with distance: far off, many small ripples only shimmer
+  // into stripes, so the surface settles toward a smooth sheen there.
+  ocean.material.fragmentShader = ocean.material.fragmentShader.replace(
+    'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
+    `float calm = smoothstep( 30.0, 220.0, length( eye - worldPosition.xyz ) );
+     vec3 surfaceNormal = normalize( mix( noise.xzy * vec3( 1.5, 1.0, 1.5 ), vec3( 0.0, 1.0, 0.0 ), calm * 0.8 ) );`
+  );
   group.add(ocean);
   disposables.push(ocean.material, { dispose: () => ocean.material.uniforms.mirrorSampler?.value?.dispose?.() });
   // the comfort vignette sits in front of the visitor's eyes; keep it out of
@@ -751,7 +774,8 @@ export function createIslandsOfLight({ scene, portals, spawn, root, getHand }) {
 
   // The way back: a quiet glass bead on her island near where the visitor
   // arrived, riding up with it.
-  const portalPosition = base.clone().add(new THREE.Vector3(1.6, 0.9, 0).addScaledVector(awayFromNeighbour, 1.4));
+  // (behind the visitor's arrival view, so it stays out of the way)
+  const portalPosition = base.clone().add(new THREE.Vector3(0, 0.9, 0)).addScaledVector(awayFromNeighbour, 2.4);
 
   let t = 0;
   let lastLift = 0;
