@@ -151,14 +151,14 @@ const waterFragment = /* glsl */ `
     vec2 p = vWorld.xz;
     float dist = length(vWorld - uCam);
     float n = noise(p * 0.35 + vec2(uTime * 0.05, uTime * 0.03)) * 0.6 + noise(p * 1.3 - uTime * 0.08) * 0.4;
-    vec3 col = vec3(0.012, 0.016, 0.03) + vec3(0.02, 0.026, 0.045) * n;
+    vec3 col = vec3(0.035, 0.045, 0.075) + vec3(0.03, 0.036, 0.055) * n;
     float r = rings(p, uRingA, uTime) + uRingB_on * rings(p, uRingB, uTime + 1.7);
     col += vec3(0.38, 0.42, 0.5) * r * 0.3;
     // the lights on the water warm the far distance a little as they come on
     col += vec3(0.05, 0.06, 0.09) * uLights * smoothstep(30.0, 300.0, dist) * 0.25;
     // fade into the night sky at the horizon
     float fade = smoothstep(900.0, 1400.0, length(p));
-    gl_FragColor = vec4(mix(col, vec3(0.012, 0.014, 0.026), fade), 1.0);
+    gl_FragColor = vec4(mix(col, vec3(0.05, 0.078, 0.15), fade), 1.0);
   }
 `;
 
@@ -295,15 +295,15 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   // dark water disc beyond the lake so the archipelago can reach the horizon.
   if (lake && lake.material?.color) {
     const original = lake.material.color.clone();
-    lake.material.color.setHex(0x1a2232);
+    lake.material.color.setHex(0x46536e);
     disposables.push({ dispose: () => lake.material.color.copy(original) });
   }
   root.traverse((o) => {
     if (o.isMesh && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.15;
   });
-  const moon = new THREE.DirectionalLight(0x9fb2d8, 0.45);
+  const moon = new THREE.DirectionalLight(0xb4c4e6, 1.3);
   moon.position.set(-40, 160, -30);
-  group.add(moon, new THREE.HemisphereLight(0x2a3550, 0x05060a, 0.3));
+  group.add(moon, new THREE.HemisphereLight(0x4a5a80, 0x141822, 0.9));
 
   const waterUniforms = {
     uTime: { value: 0 },
@@ -323,7 +323,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
   // the small islands wear her own rock material, so they read as more of hers
   const stone = Array.isArray(mine.material) ? mine.material[0] : mine.material;
-  const ink = track(new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.9 }));
+  const ink = track(new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9 }));
   const figureGeo = track(figureGeometry());
 
   // Standing spots on her other islands: sandy, nearly flat ground near
@@ -542,7 +542,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   vignette.frustumCulled = false;
   let vignetteParent = null;
 
-  const fog = new THREE.FogExp2(0x04050a, 0.03);
+  const fog = new THREE.FogExp2(0x0d1426, 0.012);
   scene.fog = fog;
 
   const awayFromNeighbour = new THREE.Vector3(base.x - neighbourSpot.x, 0, base.z - neighbourSpot.z).normalize();
@@ -615,7 +615,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
 
       lightUniforms.uProgress.value = rise > 0 ? 0.02 + rise : -1;
       waterUniforms.uLights.value = rise;
-      fog.density = THREE.MathUtils.lerp(0.03, 0.0012, rise);
+      fog.density = THREE.MathUtils.lerp(0.012, 0.0012, rise);
 
       const lift = offset.y;
       const speed = Math.abs(lift - lastLift) / Math.max(delta, 1e-3);
