@@ -1130,7 +1130,11 @@ export function createWatchedRoom(root, classified, spawn) {
   //     and a soft limit well inside it keeps you from ever reaching its
   //     end. The same floor material, mapped at the same scale as hers. ---
   const FAR = 160;
-  const LIMIT = 42;
+  // the air wall: a ring a little beyond the last eyes, a floor you cannot
+  // sink through and a ceiling under the mist's top. Well inside the floor's
+  // far rim and deep in the mist, so it is never seen.
+  const LIMIT = 26;
+  const CEILING = 7.5;
   const span = Math.max(floorBox.max.x - floorBox.min.x, floorBox.max.z - floorBox.min.z);
   const farGeo = new THREE.CircleGeometry(FAR, 96);
   farGeo.rotateX(-Math.PI / 2);
@@ -1257,12 +1261,25 @@ export function createWatchedRoom(root, classified, spawn) {
     object3D: group,
     // the soft limit: past it you slide along an unseen circle
     resolveCollision(playerRig) {
-      const dx = playerRig.position.x - coneCentre.x;
-      const dz = playerRig.position.z - coneCentre.z;
+      // judge by the head, not the rig: in the headset you can also walk
+      // away from the rig in your room
+      const head = lastPos.x === Infinity ? playerRig.position : lastPos;
+      const offX = head.x - playerRig.position.x;
+      const offZ = head.z - playerRig.position.z;
+      const offY = head === playerRig.position ? 1.6 : head.y - playerRig.position.y;
+      const dx = head.x - coneCentre.x;
+      const dz = head.z - coneCentre.z;
       const d = Math.hypot(dx, dz);
-      if (d <= LIMIT) return;
-      playerRig.position.x = coneCentre.x + (dx / d) * LIMIT;
-      playerRig.position.z = coneCentre.z + (dz / d) * LIMIT;
+      if (d > LIMIT) {
+        playerRig.position.x = coneCentre.x + (dx / d) * LIMIT - offX;
+        playerRig.position.z = coneCentre.z + (dz / d) * LIMIT - offZ;
+        lastPos.x = coneCentre.x + (dx / d) * LIMIT;
+        lastPos.z = coneCentre.z + (dz / d) * LIMIT;
+      }
+      // no flying up out of the mist, no sinking through the floor
+      const eyeY = playerRig.position.y + offY;
+      if (eyeY > floorY + CEILING) playerRig.position.y = floorY + CEILING - offY;
+      else if (eyeY < floorY + 0.4) playerRig.position.y = floorY + 0.4 - offY;
     },
     update(delta, _raycaster, camera) {
       t += delta;
