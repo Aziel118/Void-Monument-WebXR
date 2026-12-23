@@ -398,6 +398,13 @@ export class SceneManager {
           registerRotator(crystal, { speed: 25, clockwise: true });
           crystalPositions.set(crystal.name.toLowerCase(), crystal.getWorldPosition(new THREE.Vector3()));
         });
+        // P3's crystal takes the deep blue of her night sea.
+        root.getObjectByName('p3_1')?.traverse?.((o) => {
+          if (!o.isMesh) return;
+          o.material = o.material.clone();
+          o.material.color.setHex(0x1a3576);
+          o.material.emissive.setHex(0x050f30);
+        });
       } else {
         console.warn('[SceneManager] No p1..p7 crystal nodes found in hub scene, skipping rotation.');
       }
