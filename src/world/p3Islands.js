@@ -30,7 +30,8 @@ import * as THREE from 'three';
 //   +42s     the island comes to rest high above, and stays there
 
 const RISE_DURATION = 42;
-const PHONE_RED = new THREE.Color(0xff5a4a);
+// Phone screens: a cool white, like the starlight she compared them to.
+const PHONE_LIGHT = new THREE.Color(0xe6eeff);
 const THREAD_RED = new THREE.Color(0xd8302f);
 
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -154,7 +155,7 @@ const waterFragment = /* glsl */ `
     float r = rings(p, uRingA, uTime) + uRingB_on * rings(p, uRingB, uTime + 1.7);
     col += vec3(0.38, 0.42, 0.5) * r * 0.3;
     // the lights on the water warm the far distance a little as they come on
-    col += vec3(0.16, 0.03, 0.03) * uLights * smoothstep(30.0, 300.0, dist) * 0.12;
+    col += vec3(0.05, 0.06, 0.09) * uLights * smoothstep(30.0, 300.0, dist) * 0.25;
     // fade into the night sky at the horizon
     float fade = smoothstep(900.0, 1400.0, length(p));
     gl_FragColor = vec4(mix(col, vec3(0.012, 0.014, 0.026), fade), 1.0);
@@ -242,6 +243,54 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   const others = islands.filter((o) => o !== mine);
   const lakeY = lake ? boxOf(lake).max.y : groundY - 1;
 
+  // Where on her island one can stand: a grid of its footprint, worked out
+  // once from its triangles (raycasting a mesh this detailed every frame
+  // would be too slow, above all on a headset). The visitor is "at the
+  // shore" when open water is within a couple of metres.
+  const CELL = 0.75;
+  const gx0 = mineBox.min.x;
+  const gz0 = mineBox.min.z;
+  const GW = Math.ceil((mineBox.max.x - gx0) / CELL) + 1;
+  const GH = Math.ceil((mineBox.max.z - gz0) / CELL) + 1;
+  const land = new Uint8Array(GW * GH);
+  {
+    const g = mine.geometry;
+    const pa = g.attributes.position;
+    const idx = g.index;
+    const triCount = idx ? idx.count / 3 : pa.count / 3;
+    const A = new THREE.Vector3();
+    const B = new THREE.Vector3();
+    const C = new THREE.Vector3();
+    const vi = (i) => (idx ? idx.getX(i) : i);
+    for (let n = 0; n < triCount; n++) {
+      A.fromBufferAttribute(pa, vi(n * 3)).applyMatrix4(mine.matrixWorld);
+      B.fromBufferAttribute(pa, vi(n * 3 + 1)).applyMatrix4(mine.matrixWorld);
+      C.fromBufferAttribute(pa, vi(n * 3 + 2)).applyMatrix4(mine.matrixWorld);
+      if (Math.max(A.y, B.y, C.y) < lakeY) continue; // under water
+      const x0 = Math.floor((Math.min(A.x, B.x, C.x) - gx0) / CELL);
+      const x1 = Math.floor((Math.max(A.x, B.x, C.x) - gx0) / CELL);
+      const z0 = Math.floor((Math.min(A.z, B.z, C.z) - gz0) / CELL);
+      const z1 = Math.floor((Math.max(A.z, B.z, C.z) - gz0) / CELL);
+      for (let x = Math.max(x0, 0); x <= Math.min(x1, GW - 1); x++) {
+        for (let z = Math.max(z0, 0); z <= Math.min(z1, GH - 1); z++) land[z * GW + x] = 1;
+      }
+    }
+  }
+  const cellAt = (x, z) => {
+    const i = Math.floor((x - gx0) / CELL);
+    const j = Math.floor((z - gz0) / CELL);
+    if (i < 0 || j < 0 || i >= GW || j >= GH) return 0;
+    return land[j * GW + i];
+  };
+  const SHORE = 1.0;
+  const atShore = (x, z) => {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      if (!cellAt(x + Math.cos(a) * SHORE, z + Math.sin(a) * SHORE)) return true;
+    }
+    return false;
+  };
+
   // Night: her lake darkened (its texture kept), a faint cold moon, and a
   // dark water disc beyond the lake so the archipelago can reach the horizon.
   if (lake && lake.material?.color) {
@@ -311,31 +360,37 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     return out;
   }
 
-  // The neighbour: on the shore of the nearest of her other big islands.
-  let neighbourIsland = null;
-  let best = Infinity;
-  for (const o of others) {
-    if (!ISLAND_NAME.test(o.name)) continue;
-    const d = boxOf(o).distanceToPoint(base);
-    if (d < best) {
-      best = d;
-      neighbourIsland = o;
+  // The neighbour: on a small island of their own just off the nearest
+  // shore, close enough to see their face lit by their phone, with water
+  // between. "Physically very close, yet very far."
+  const shorePoint = new THREE.Vector3();
+  {
+    let bestD = Infinity;
+    for (let j = 0; j < GH; j++) {
+      for (let i = 0; i < GW; i++) {
+        if (land[j * GW + i]) continue;
+        const x = gx0 + (i + 0.5) * CELL;
+        const z = gz0 + (j + 0.5) * CELL;
+        // open water next to land
+        if (!cellAt(x + CELL, z) && !cellAt(x - CELL, z) && !cellAt(x, z + CELL) && !cellAt(x, z - CELL)) continue;
+        const d = Math.hypot(x - base.x, z - base.z);
+        if (d < bestD) {
+          bestD = d;
+          shorePoint.set(x, lakeY, z);
+        }
+      }
     }
+    if (bestD === Infinity) shorePoint.set(base.x, lakeY, base.z - 6);
   }
-  let neighbourSpot = null;
-  if (neighbourIsland) {
-    // walk from the island's middle toward the visitor until the shore
-    const b = boxOf(neighbourIsland);
-    const c = b.getCenter(new THREE.Vector3());
-    for (let t = 0.9; t > 0 && !neighbourSpot; t -= 0.05) {
-      neighbourSpot = groundOn(neighbourIsland, THREE.MathUtils.lerp(c.x, base.x, t * 0.5), THREE.MathUtils.lerp(c.z, base.z, t * 0.5));
-    }
-  }
-  if (!neighbourSpot) neighbourSpot = base.clone().add(new THREE.Vector3(6, 0, 20));
+  const outward = new THREE.Vector3(shorePoint.x - base.x, 0, shorePoint.z - base.z).normalize();
+  const isletCenter = shorePoint.clone().addScaledVector(outward, 6.5);
+  const islet = new THREE.Mesh(track(islandGeometry(19, 2.2, 1.6)), stone);
+  islet.position.copy(isletCenter).setY(lakeY - 0.1);
+  group.add(islet);
+  const neighbourSpot = isletCenter.clone().setY(lakeY + 0.12);
   const neighbour = new THREE.Mesh(figureGeo, ink);
   neighbour.position.copy(neighbourSpot);
-  neighbour.lookAt(base.x, neighbourSpot.y, base.z);
-  neighbour.visible = false;
+  neighbour.lookAt(shorePoint.x, neighbourSpot.y, shorePoint.z);
   group.add(neighbour);
   const theirPhone = PHONE_OFFSET.clone().applyQuaternion(neighbour.quaternion).add(neighbourSpot);
 
@@ -377,7 +432,10 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     lightPhase.push(r());
     lightSize.push(0.7 + r() * 0.6);
   }
-  people.forEach((p) => addPerson(p, false));
+  people.forEach((p) => {
+    addPerson(p, false);
+    lightReveal[lightReveal.length - 1] = -1; // already lit when the visitor arrives
+  });
   let si = 0;
   let fsi = 0;
   for (let i = 0; i < FIELD_NEAR + FIELD_FAR; i++) {
@@ -416,7 +474,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     uTime: { value: 0 },
     uProgress: { value: -1 },
     uPixel: { value: Math.min(window.devicePixelRatio || 1, 2) },
-    uColor: { value: PHONE_RED.clone() },
+    uColor: { value: PHONE_LIGHT.clone() },
   };
   const lights = new THREE.Points(
     lightGeo,
@@ -437,7 +495,7 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
     track(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(theirPhone.toArray(), 3))),
     track(
       new THREE.PointsMaterial({
-        color: PHONE_RED,
+        color: PHONE_LIGHT,
         size: 0.5,
         transparent: true,
         opacity: 0,
@@ -497,55 +555,9 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   const mineWorld = mine.getWorldPosition(new THREE.Vector3());
   const mineLocal = mine.position.clone();
 
-  // Where on her island one can stand: a grid of its footprint, worked out
-  // once from its triangles (raycasting a mesh this detailed every frame
-  // would be too slow, above all on a headset). The visitor is "at the
-  // shore" when open water is within a couple of metres.
-  const CELL = 0.75;
-  const gx0 = mineBox.min.x;
-  const gz0 = mineBox.min.z;
-  const GW = Math.ceil((mineBox.max.x - gx0) / CELL) + 1;
-  const GH = Math.ceil((mineBox.max.z - gz0) / CELL) + 1;
-  const land = new Uint8Array(GW * GH);
-  {
-    const g = mine.geometry;
-    const pa = g.attributes.position;
-    const idx = g.index;
-    const triCount = idx ? idx.count / 3 : pa.count / 3;
-    const A = new THREE.Vector3();
-    const B = new THREE.Vector3();
-    const C = new THREE.Vector3();
-    const vi = (i) => (idx ? idx.getX(i) : i);
-    for (let n = 0; n < triCount; n++) {
-      A.fromBufferAttribute(pa, vi(n * 3)).applyMatrix4(mine.matrixWorld);
-      B.fromBufferAttribute(pa, vi(n * 3 + 1)).applyMatrix4(mine.matrixWorld);
-      C.fromBufferAttribute(pa, vi(n * 3 + 2)).applyMatrix4(mine.matrixWorld);
-      if (Math.max(A.y, B.y, C.y) < lakeY) continue; // under water
-      const x0 = Math.floor((Math.min(A.x, B.x, C.x) - gx0) / CELL);
-      const x1 = Math.floor((Math.max(A.x, B.x, C.x) - gx0) / CELL);
-      const z0 = Math.floor((Math.min(A.z, B.z, C.z) - gz0) / CELL);
-      const z1 = Math.floor((Math.max(A.z, B.z, C.z) - gz0) / CELL);
-      for (let x = Math.max(x0, 0); x <= Math.min(x1, GW - 1); x++) {
-        for (let z = Math.max(z0, 0); z <= Math.min(z1, GH - 1); z++) land[z * GW + x] = 1;
-      }
-    }
-  }
-  const cellAt = (x, z) => {
-    const i = Math.floor((x - gx0) / CELL);
-    const j = Math.floor((z - gz0) / CELL);
-    if (i < 0 || j < 0 || i >= GW || j >= GH) return 0;
-    return land[j * GW + i];
-  };
-  const SHORE = 1.0;
-  const atShore = (x, z) => {
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      if (!cellAt(x + Math.cos(a) * SHORE, z + Math.sin(a) * SHORE)) return true;
-    }
-    return false;
-  };
   let lastX = base.x;
   let lastZ = base.z;
+  let shoreAt = null; // when the visitor first reaches the water's edge
   let riseAt = null; // when the island starts to rise
 
   // The way back: a quiet glass bead on her island near where the visitor
@@ -584,20 +596,20 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
       if (camera) camera.getWorldPosition(camPos);
       waterUniforms.uCam.value.copy(camPos);
 
-      if (riseAt === null && atShore(playerX - offset.x, playerZ - offset.z)) riseAt = t;
+      // at the water's edge: the thread runs out to the neighbour, and then
+      // the island begins to rise
+      if (shoreAt === null && atShore(playerX - offset.x, playerZ - offset.z)) shoreAt = t;
+      if (shoreAt !== null && riseAt === null && t - shoreAt > 4.5) riseAt = t;
       const rise = riseAt === null ? 0 : smooth(clamp01((t - riseAt) / RISE_DURATION));
       offset.copy(awayFromNeighbour).multiplyScalar(rise * RISE_D).setY(rise * RISE_H);
       portals.position.copy(offset);
       if (mine.parent) mine.position.copy(mine.parent.worldToLocal(mineWorld.clone().add(offset)));
       else mine.position.copy(mineLocal).add(offset);
 
-      // once above the rocks: the neighbour, then the thread
-      const nb = smooth(clamp01((offset.y - 8) / 3));
-      neighbour.visible = nb > 0;
-      theirGlow.material.opacity = nb;
+      theirGlow.material.opacity = 1;
 
       hand.set(playerX + 0.22, groundY + offset.y + 1.15, playerZ - 0.35);
-      const drawn = smooth(clamp01((offset.y - 10) / 5));
+      const drawn = shoreAt === null ? 0 : smooth(clamp01((t - shoreAt) / 3.5));
       thread.visible = halo.visible = drawn > 0;
       if (drawn > 0) writeThread(drawn, 0.6 * (1 - rise));
 
