@@ -618,13 +618,24 @@ export function createIslandsOfLight({ scene, portals, spawn, root }) {
   const THREAD_SEGMENTS = 48;
   const threadCurvePoints = Array.from({ length: THREAD_SEGMENTS + 1 }, () => new THREE.Vector3());
   const threadCurve = new THREE.CatmullRomCurve3(threadCurvePoints);
-  const threadMat = track(new THREE.MeshBasicMaterial({ color: THREAD_RED }));
+  // Drawn over everything, so rocks, sand or water between the two of them
+  // never cut it into pieces: the connection stays whole end to end.
+  const threadMat = track(new THREE.MeshBasicMaterial({ color: THREAD_RED, depthTest: false, depthWrite: false, transparent: true }));
   const haloMat = track(
-    new THREE.MeshBasicMaterial({ color: THREAD_RED, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending })
+    new THREE.MeshBasicMaterial({
+      color: THREAD_RED,
+      transparent: true,
+      opacity: 0.16,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
   );
   const thread = new THREE.Mesh(new THREE.BufferGeometry(), threadMat);
   const halo = new THREE.Mesh(new THREE.BufferGeometry(), haloMat);
   thread.frustumCulled = halo.frustumCulled = false;
+  thread.renderOrder = 20;
+  halo.renderOrder = 19;
   thread.visible = halo.visible = false;
   group.add(thread, halo);
   disposables.push({ dispose: () => (thread.geometry.dispose(), halo.geometry.dispose()) });
