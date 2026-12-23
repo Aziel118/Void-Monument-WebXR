@@ -74,7 +74,9 @@ export const LEVELS = [
     color: 0x38d9a9,
     sky: {
       type: 'cube',
-      urls: ['/sky/p7/px.jpg', '/sky/p7/nx.jpg', '/sky/p7/py.jpg', '/sky/p7/ny.jpg', '/sky/p7/pz.jpg', '/sky/p7/nz.jpg'],
+      // px/nx swapped: the faces come from a left-handed (Unity) export, and
+      // in three's order they met at visible seams all round the sky
+      urls: ['/sky/p7/nx.jpg', '/sky/p7/px.jpg', '/sky/p7/py.jpg', '/sky/p7/ny.jpg', '/sky/p7/pz.jpg', '/sky/p7/nz.jpg'],
     },
   },
 ];
