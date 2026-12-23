@@ -904,7 +904,7 @@ export function createWatchedRoom(root, classified, spawn) {
       const m = a.clone().lerp(b, 0.5);
       m.y -= Math.min(1.6, a.distanceTo(b) * 0.12);
       const n = new THREE.Vector3();
-      if (closestOnSegment(head, a, m, n).distanceTo(head) < 1.5 || closestOnSegment(head, m, b, n).distanceTo(head) < 1.5) return;
+      if (closestOnSegment(head, a, m, n).distanceTo(head) < 2.2 || closestOnSegment(head, m, b, n).distanceTo(head) < 2.2) return;
     }
     const sag = Math.min(1.6, a.distanceTo(b) * 0.12);
     vessels.push({ a: a.clone(), b: b.clone(), sag, push: new THREE.Vector3(), mesh: null, snapped: 0, dirty: true, phase: rand(0, 6), r: thick });
@@ -1026,6 +1026,86 @@ export function createWatchedRoom(root, classified, spawn) {
   ember.position.set(coneCentre.x, floorY + 0.5, coneCentre.z);
   group.add(key, key.target, ember);
 
+  // --- "oxygen bottles like intubation tubes": clear tubes hanging down out
+  //     of the mist, swaying, with air bubbles running down them; some end
+  //     in a mask cup, some in an eye ---
+  const tubeMat = new THREE.MeshPhysicalMaterial({
+    color: 0xdfe8ee, roughness: 0.08, transparent: true, opacity: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const cupMat = new THREE.MeshPhysicalMaterial({ color: 0xe6eef2, roughness: 0.15, transparent: true, opacity: 0.5, clearcoat: 1, side: THREE.DoubleSide });
+  const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xf2f7fb, transparent: true, opacity: 0.7 });
+  const bubbleGeo = new THREE.SphereGeometry(0.018, 8, 6);
+  const cupGeo = new THREE.CylinderGeometry(0.06, 0.13, 0.14, 20, 1, true);
+  const tipEyeGeo = new THREE.SphereGeometry(0.075, 24, 16);
+  const tipEyeMat = eyeballMaterial();
+  disposables.push(tubeMat, cupMat, bubbleMat, bubbleGeo, cupGeo, tipEyeGeo, tipEyeMat);
+  const tubes = [];
+  for (let tries = 0; tubes.length < 12 && tries < 400; tries++) {
+    const a = rand(0, Math.PI * 2);
+    const r = rand(2.2, 10);
+    const x = coneCentre.x + Math.cos(a) * r;
+    const z = coneCentre.z + Math.sin(a) * r;
+    if (!inRoom(x, z)) continue;
+    if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 1.8) continue;
+    const top = new THREE.Vector3(x, floorY + 20, z);
+    const endY = floorY + rand(1.6, 4.2);
+    const tip = Math.random() < 0.5 ? new THREE.Mesh(cupGeo, cupMat) : new THREE.Mesh(tipEyeGeo, tipEyeMat);
+    group.add(tip);
+    const bubbles = Array.from({ length: 4 }, () => {
+      const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+      group.add(b);
+      return { mesh: b, s: Math.random() };
+    });
+    tubes.push({ top, endY, len: top.y - endY, phase: rand(0, 6), swing: rand(0.25, 0.6), speed: rand(0.25, 0.45), radius: rand(0.035, 0.05), tip, bubbles, mesh: null, curve: null });
+  }
+  const tubeCurve = (tb) => {
+    const pts = [];
+    for (let i = 0; i <= 6; i++) {
+      const k = i / 6;
+      // a hanging tube swings most at its free end
+      const sway = Math.pow(k, 1.6) * tb.swing;
+      pts.push(new THREE.Vector3(
+        tb.top.x + Math.sin(t * tb.speed + tb.phase) * sway,
+        tb.top.y - tb.len * k,
+        tb.top.z + Math.cos(t * tb.speed * 0.8 + tb.phase) * sway * 0.7,
+      ));
+    }
+    return new THREE.CatmullRomCurve3(pts);
+  };
+  const updateTubes = (delta) => {
+    tubes.forEach((tb) => {
+      tb.curve = tubeCurve(tb);
+      if (tb.mesh) tb.mesh.geometry.dispose();
+      const geo = new THREE.TubeGeometry(tb.curve, 24, tb.radius, 8, false);
+      if (tb.mesh) tb.mesh.geometry = geo;
+      else { tb.mesh = new THREE.Mesh(geo, tubeMat); tb.mesh.renderOrder = 2; group.add(tb.mesh); }
+      const end = tb.curve.getPoint(1);
+      const dir = tb.curve.getTangent(1);
+      tb.tip.position.copy(end).addScaledVector(dir, 0.06);
+      if (tb.tip.geometry === cupGeo) tb.tip.quaternion.setFromUnitVectors(_tmp.set(0, -1, 0), dir);
+      else { lookObj.position.copy(tb.tip.position); lookObj.updateMatrixWorld(); lookObj.lookAt(eyePos); lookObj.rotateY(-Math.PI / 2); tb.tip.quaternion.copy(lookObj.quaternion); }
+      tb.bubbles.forEach((bb) => {
+        bb.s = (bb.s + delta * 0.09) % 1;
+        bb.mesh.position.copy(tb.curve.getPoint(bb.s));
+      });
+    });
+  };
+
+  // --- "blurry, like wearing glasses": on screen only, when you stand still
+  //     the edges of your sight go soft; moving clears them. (Not in the
+  //     headset, where blur makes people dizzy; the headset never shows it.)
+  const haze = document.createElement('div');
+  haze.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;opacity:0;'
+    + 'backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);'
+    + '-webkit-mask-image:radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 100%);'
+    + 'mask-image:radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 100%);'
+    + 'transition:opacity .2s linear';
+  document.body.appendChild(haze);
+  disposables.push({ dispose: () => haze.remove() });
+  const lastPos = new THREE.Vector3(Infinity, 0, 0);
+  let still = 0;
+  let hazeLevel = 0;
+
   // --- breathing mist ---
   const BASE_FOG = 0.05;
 
@@ -1045,6 +1125,14 @@ export function createWatchedRoom(root, classified, spawn) {
       t += delta;
       if (!camera) return;
       camera.getWorldPosition(eyePos);
+      // standing still slowly blurs the edges of sight; moving clears them
+      const moved = lastPos.distanceTo(eyePos);
+      lastPos.copy(eyePos);
+      still = moved > 0.004 ? 0 : still + delta;
+      const want = still > 1.5 ? Math.min(1, (still - 1.5) / 4) : 0;
+      hazeLevel += (want - hazeLevel) * (1 - Math.exp(-(want > hazeLevel ? 1 : 6) * delta));
+      haze.style.opacity = hazeLevel.toFixed(3);
+      updateTubes(delta);
       if (!scene) { let p = group; while (p.parent) p = p.parent; scene = p; }
 
       // heavy, uneven breath: the mist closes in, eases, closes in again
