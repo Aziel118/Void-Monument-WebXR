@@ -402,12 +402,16 @@ export class SceneManager {
       : null;
 
     const crystalPositions = new Map();
+    const crystalBounds = new Map();
     if (level.isHub) {
       const crystals = findCrystalNodes(root);
       if (crystals.length > 0) {
         crystals.forEach((crystal) => {
           registerRotator(crystal, { speed: 25, clockwise: true });
           crystalPositions.set(crystal.name.toLowerCase(), crystal.getWorldPosition(new THREE.Vector3()));
+          // the whole crystal, so a click anywhere on it travels (it spins,
+          // so a sphere around it covers every turn)
+          crystalBounds.set(crystal.name.toLowerCase(), new THREE.Box3().setFromObject(crystal).getBoundingSphere(new THREE.Sphere()));
         });
         // P3's crystal takes the deep blue of her night sea.
         root.getObjectByName('p3_1')?.traverse?.((o) => {
@@ -427,7 +431,7 @@ export class SceneManager {
     await applyEnvironment(this.scene, level);
     if (token !== this._loadToken) return;
 
-    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride);
+    this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds);
     this.current = level.id;
     if (this.onLevelChange) this.onLevelChange(level, spawn, { light: primaryLight, bbox: bboxInfo });
   }
@@ -464,7 +468,7 @@ export class SceneManager {
   // crystal prop (Ruby for P1, Orange Citrine for P2, ...) - so the portal
   // marker wraps that crystal in place instead of laying portals out on a
   // synthetic circle.
-  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null) {
+  _buildPortals(level, spawn, crystalPositions = new Map(), returnPortalOverride = null, crystalBounds = new Map()) {
     const eyeHeight = spawn.position.y + 1.2;
     if (level.isHub) {
       const others = this.levels.filter((l) => !l.isHub);
@@ -484,6 +488,21 @@ export class SceneManager {
         portal.position.set(x, y, z);
         portal.lookAt(new THREE.Vector3(spawn.position.x, y, spawn.position.z));
         portal.userData.targetLevelId = target.id;
+        // An invisible hit volume over the whole crystal, not just the small
+        // glowing marker at its centre: participants found the marker hard
+        // to click. Never drawn, only hit by the click / controller ray.
+        const bounds = crystalBounds.get(target.id);
+        if (bounds) {
+          const hit = new THREE.Mesh(
+            new THREE.SphereGeometry(Math.max(bounds.radius * 1.08, 0.6), 20, 14),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          hit.name = `portal-hit-${target.id}`;
+          hit.userData.isPortalPart = true;
+          portal.add(hit);
+          portal.updateMatrixWorld(true);
+          hit.position.copy(portal.worldToLocal(bounds.center.clone()));
+        }
         this.portals.add(portal);
       });
     } else {
