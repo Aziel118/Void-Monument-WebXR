@@ -921,6 +921,7 @@ function paperEyeTexture(ink) {
 
 const NO_HIT = () => {};
 function noRaycast(o) {
+  if (o.name === 'p1-far-floor') return; // the one piece here that is ground
   if (o.raycast !== NO_HIT) o.raycast = NO_HIT;
 }
 
@@ -1125,6 +1126,31 @@ export function createWatchedRoom(root, classified, spawn) {
     if (inRoom(x, z)) placeWebcam(x, z);
   }
 
+  // --- no edge: the floor runs on far past where the mist lets you see,
+  //     and a soft limit well inside it keeps you from ever reaching its
+  //     end. The same floor material, mapped at the same scale as hers. ---
+  const FAR = 160;
+  const LIMIT = 42;
+  const span = Math.max(floorBox.max.x - floorBox.min.x, floorBox.max.z - floorBox.min.z);
+  const farGeo = new THREE.CircleGeometry(FAR, 96);
+  farGeo.rotateX(-Math.PI / 2);
+  {
+    const pos = farGeo.attributes.position;
+    const uv = farGeo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / span + 0.5, -pos.getZ(i) / span + 0.5);
+  }
+  const floorMat = Array.isArray(floor.material) ? floor.material[0] : floor.material;
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'aoMap', 'metalnessMap', 'bumpMap']) {
+    // mirrored repeat: no seams where the tiles meet
+    if (floorMat[key]) { floorMat[key].wrapS = floorMat[key].wrapT = THREE.MirroredRepeatWrapping; floorMat[key].needsUpdate = true; }
+  }
+  const farFloor = new THREE.Mesh(farGeo, floorMat);
+  farFloor.name = 'p1-far-floor';
+  farFloor.position.set(coneCentre.x, floorY - 0.02, coneCentre.z);
+  farFloor.receiveShadow = true;
+  group.add(farFloor);
+  disposables.push(farGeo);
+
   // --- light: one cold light from above on the cone, the eyes catching it;
   //     a low red glow from the ring onto the wet floor ---
   const key = new THREE.SpotLight(0xd8e2f0, 120, 40, 0.5, 0.8, 1.3);
@@ -1229,6 +1255,15 @@ export function createWatchedRoom(root, classified, spawn) {
 
   return {
     object3D: group,
+    // the soft limit: past it you slide along an unseen circle
+    resolveCollision(playerRig) {
+      const dx = playerRig.position.x - coneCentre.x;
+      const dz = playerRig.position.z - coneCentre.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= LIMIT) return;
+      playerRig.position.x = coneCentre.x + (dx / d) * LIMIT;
+      playerRig.position.z = coneCentre.z + (dz / d) * LIMIT;
+    },
     update(delta, _raycaster, camera) {
       t += delta;
       if (!camera) return;
