@@ -536,7 +536,7 @@ export class SceneManager {
           glow.material.blending = THREE.NormalBlending;
           glow.material.opacity = shown?.dark ? 0.55 : 0.62;
           glow.material.needsUpdate = true;
-          glow.scale.setScalar(bounds.radius * 3.4);
+          glow.scale.setScalar(bounds.radius * 2.1);
           // the halo sits just behind the crystal as seen from the viewer,
           // so it glows around the crystal without veiling it
           const centreLocal = hit.position.clone();
@@ -546,7 +546,7 @@ export class SceneManager {
           glow.onBeforeRender = (_r, _s, camera) => {
             camera.getWorldPosition(viewerPos);
             toViewer.subVectors(viewerPos, centreWorld).normalize();
-            glow.position.copy(centreLocal).addScaledVector(portal.worldToLocal(centreWorld.clone().addScaledVector(toViewer, -bounds.radius * 0.9)).sub(centreLocal), 1);
+            glow.position.copy(centreLocal).addScaledVector(portal.worldToLocal(centreWorld.clone().addScaledVector(toViewer, -bounds.radius * 0.7)).sub(centreLocal), 1);
             glow.updateMatrixWorld();
             glow.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, glow.matrixWorld);
           };
