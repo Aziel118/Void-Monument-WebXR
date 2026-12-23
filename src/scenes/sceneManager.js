@@ -10,6 +10,7 @@ import {
   replaceConeShardsWithEyeballs,
   createGroundRingTumble,
   applyBloodSurface,
+  createWatchedRoom,
 } from '../world/p1Effects.js';
 import { createFingerThreads, createSunAtmosphere, createSightBoundary } from '../world/p2Effects.js';
 import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
@@ -328,6 +329,11 @@ export class SceneManager {
           this.content.add(blood.object3D);
           this._activeEffects.push(blood);
         }
+        const watched = createWatchedRoom(root, classified, spawn.position);
+        if (watched) {
+          this.content.add(watched.object3D);
+          this._activeEffects.push(watched);
+        }
       }
       if (level.id === 'p2') {
         const threads = createFingerThreads(root);
@@ -388,7 +394,10 @@ export class SceneManager {
     // (p2Effects.js) is meant to contrast against. Explicitly reset to null
     // for every other level (rather than only ever setting it) so it can't
     // leak into a scene that never asked for it.
-    this.scene.fog = level.id === 'p2' ? new THREE.FogExp2(0x241506, 0.022) : null;
+    this.scene.fog = level.id === 'p2' ? new THREE.FogExp2(0x241506, 0.022)
+      // P1: the grey mist from the participant's account (it breathes; see createWatchedRoom)
+      : level.id === 'p1' ? new THREE.FogExp2(0x4a4c50, 0.05)
+      : null;
 
     const crystalPositions = new Map();
     if (level.isHub) {

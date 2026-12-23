@@ -562,3 +562,395 @@ export function applyBloodSurface(root) {
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// P1, from the participant's own account and drawing in the workshop:
+// - "the whole tone is grey", oppressive, hard to breathe, with mist;
+// - masks left only the eyes showing: eyes everywhere, watching you, and
+//   you watching them back ("spy"); her drawing is full of loose eyes,
+//   eyeball webcams on stands, box cameras, and a puppet on strings;
+// - the eyes are joined by blood vessels, "the web between people": soft,
+//   elastic and strong, yet fragile, and once one snaps it cannot go on.
+
+function drawnEyeTexture() {
+  const W = 256;
+  const H = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const almond = () => {
+    ctx.beginPath();
+    ctx.moveTo(10, H / 2);
+    ctx.quadraticCurveTo(W / 2, -18, W - 10, H / 2);
+    ctx.quadraticCurveTo(W / 2, H + 18, 10, H / 2);
+    ctx.closePath();
+  };
+  ctx.save();
+  almond();
+  ctx.clip();
+  const g = ctx.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, W / 2);
+  g.addColorStop(0, '#f1ece6');
+  g.addColorStop(1, '#a99f98');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // a few red threads in the white
+  ctx.strokeStyle = 'rgba(150,20,24,0.55)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 9; i++) {
+    const side = i % 2 ? 14 : W - 14;
+    let x = side;
+    let y = H / 2 + (Math.random() - 0.5) * 40;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 5; k++) {
+      x += (W / 2 - x) * 0.22 + (Math.random() - 0.5) * 6;
+      y += (Math.random() - 0.5) * 9;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#3d3a36';
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#0c0b0b';
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, 15, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath(); ctx.arc(W / 2 + 10, H / 2 - 11, 5, 0, Math.PI * 2); ctx.fill();
+  // upper lid shadow
+  const lid = ctx.createLinearGradient(0, 0, 0, H / 2);
+  lid.addColorStop(0, 'rgba(20,18,18,0.75)');
+  lid.addColorStop(1, 'rgba(20,18,18,0)');
+  ctx.fillStyle = lid;
+  ctx.fillRect(0, 0, W, H / 2);
+  ctx.restore();
+  // the ink line of the lids, as in her drawing
+  ctx.strokeStyle = '#1b1a1d';
+  ctx.lineWidth = 5;
+  almond();
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const _tmp = new THREE.Vector3();
+const _tmp2 = new THREE.Vector3();
+
+function closestOnSegment(p, a, b, out) {
+  const ab = _tmp2.subVectors(b, a);
+  const t = THREE.MathUtils.clamp(_tmp.subVectors(p, a).dot(ab) / Math.max(ab.lengthSq(), 1e-8), 0, 1);
+  return out.copy(a).addScaledVector(ab, t);
+}
+
+export function createWatchedRoom(root, classified, spawn) {
+  root.updateMatrixWorld(true);
+  const group = new THREE.Group();
+  group.name = 'p1-watched';
+  const disposables = [];
+
+  let floor = null;
+  let cone = null;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.name === '平面') floor = o;
+    if (o.name === '圆锥') cone = o;
+  });
+  if (!floor || !cone) return null;
+  const floorBox = new THREE.Box3().setFromObject(floor);
+  const floorY = floorBox.max.y;
+  const coneBox = new THREE.Box3().setFromObject(cone);
+  const coneCentre = coneBox.getCenter(new THREE.Vector3());
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const inRoom = (x, z) => x > floorBox.min.x + 1 && x < floorBox.max.x - 1 && z > floorBox.min.z + 1 && z < floorBox.max.z - 1;
+
+  // --- loose eyes hanging in the mist, all turning to you, blinking ---
+  const eyeTex = drawnEyeTexture();
+  const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, fog: true });
+  const eyeGeo = new THREE.PlaneGeometry(1, 0.5);
+  disposables.push(eyeTex, eyeMat, eyeGeo);
+  const watchers = [];
+  for (let tries = 0; watchers.length < 70 && tries < 2000; tries++) {
+    const a = rand(0, Math.PI * 2);
+    const r = rand(3.5, 15);
+    const x = coneCentre.x + Math.cos(a) * r;
+    const z = coneCentre.z + Math.sin(a) * r;
+    if (!inRoom(x, z)) continue;
+    if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
+    const mesh = new THREE.Mesh(eyeGeo, eyeMat);
+    const size = rand(0.28, 0.7);
+    mesh.position.set(x, floorY + rand(1.0, 6.5), z);
+    mesh.scale.set(size, size, 1);
+    group.add(mesh);
+    watchers.push({ mesh, size, base: mesh.position.y, phase: rand(0, 6), nextBlink: rand(1, 8), blink: 0 });
+  }
+
+  // --- the vessel web: soft red tubes from the eyes on the cone out to the
+  //     eyes in the mist, and between them ---
+  const vesselMat = new THREE.MeshStandardMaterial({ color: 0x6e0a12, roughness: 0.35, emissive: 0x3a0306, emissiveIntensity: 1 });
+  disposables.push(vesselMat);
+  const coneEyes = (classified?.onCone ?? []).map((c) => c.pos);
+  const vessels = [];
+  const addVessel = (a, b) => {
+    if (!a || !b) return;
+    // keep the web clear of where the visitor arrives
+    if (spawn) {
+      const head = _tmp.set(spawn.x, floorY + 1.5, spawn.z);
+      const m = a.clone().lerp(b, 0.5);
+      m.y -= Math.min(1.6, a.distanceTo(b) * 0.12);
+      const n = new THREE.Vector3();
+      if (closestOnSegment(head, a, m, n).distanceTo(head) < 1.5 || closestOnSegment(head, m, b, n).distanceTo(head) < 1.5) return;
+    }
+    const sag = Math.min(1.6, a.distanceTo(b) * 0.12);
+    vessels.push({ a: a.clone(), b: b.clone(), sag, push: new THREE.Vector3(), mesh: null, snapped: 0, dirty: true, phase: rand(0, 6) });
+  };
+  const sortedWatchers = [...watchers];
+  for (let i = 0; i < 18 && coneEyes.length; i++) {
+    const from = coneEyes[Math.floor(Math.random() * coneEyes.length)];
+    const to = sortedWatchers[(i * 7) % sortedWatchers.length]?.mesh.position;
+    addVessel(from, to);
+  }
+  watchers.forEach((w, i) => {
+    let best = null;
+    let bestD = Infinity;
+    watchers.forEach((o, j) => {
+      if (j <= i) return;
+      const d = o.mesh.position.distanceTo(w.mesh.position);
+      if (d < bestD && d > 1.2) { bestD = d; best = o; }
+    });
+    if (best && bestD < 6 && Math.random() < 0.75) addVessel(w.mesh.position, best.mesh.position);
+  });
+  const curveFor = (v) => {
+    const mid = v.a.clone().lerp(v.b, 0.5);
+    mid.y -= v.sag;
+    mid.add(v.push);
+    return new THREE.CatmullRomCurve3([v.a, v.a.clone().lerp(mid, 0.6), mid, v.b.clone().lerp(mid, 0.6), v.b]);
+  };
+  const buildVessel = (v) => {
+    if (v.mesh) { v.mesh.geometry.dispose(); group.remove(v.mesh); }
+    const tension = THREE.MathUtils.clamp(v.push.length() / 1.1, 0, 1);
+    const geo = new THREE.TubeGeometry(curveFor(v), 28, 0.016 * (1 - tension * 0.55), 5, false);
+    v.mesh = new THREE.Mesh(geo, vesselMat);
+    group.add(v.mesh);
+    v.dirty = false;
+  };
+  vessels.forEach(buildVessel);
+  // once snapped, two loose ends shrink back toward their eyes and stay apart
+  const buildSnapped = (v) => {
+    if (v.mesh) { v.mesh.geometry.dispose(); group.remove(v.mesh); }
+    const curve = curveFor(v);
+    const k = Math.max(0.02, 0.42 * (1 - v.snapped));
+    const half = (from, to) => new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3(Array.from({ length: 6 }, (_, i) => {
+        const t = from + (to - from) * (i / 5);
+        const p = curve.getPoint(t);
+        p.y -= Math.sin((i / 5) * Math.PI * 0.5) * 0.25 * v.snapped;
+        return p;
+      })), 10, 0.014, 5, false);
+    const g1 = half(0, k);
+    const g2 = half(1, 1 - k);
+    const m = new THREE.Group();
+    m.add(new THREE.Mesh(g1, vesselMat), new THREE.Mesh(g2, vesselMat));
+    m.geometry = { dispose: () => { g1.dispose(); g2.dispose(); } };
+    v.mesh = m;
+    group.add(m);
+  };
+
+  // --- cameras: box cameras on poles and eyeball webcams on stands ---
+  const camBodyMat = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.6, metalness: 0.3 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.05, metalness: 0.2 });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const eyeBallMat = new THREE.MeshStandardMaterial({ map: makeEyeballTexture(), roughness: 0.15 });
+  disposables.push(camBodyMat, lensMat, ledMat, eyeBallMat);
+  const trackers = [];
+  const placeCamera = (x, z, h) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, h, 8), camBodyMat);
+    pole.position.set(x, floorY + h / 2, z);
+    const head = new THREE.Group();
+    head.position.set(x, floorY + h + 0.12, z);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.46), camBodyMat);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.52), camBodyMat);
+    hood.position.set(0, 0.115, -0.03);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 20), lensMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.z = 0.24;
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 6), ledMat);
+    led.position.set(0.07, 0.06, 0.235);
+    head.add(body, hood, lens, led);
+    group.add(pole, head);
+    trackers.push({ obj: head, led, speed: rand(0.8, 1.6) });
+  };
+  const placeWebcam = (x, z) => {
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.04, 24), camBodyMat);
+    stand.position.set(x, floorY + 0.02, z);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 8), camBodyMat);
+    neck.position.set(x, floorY + 0.27, z);
+    const head = new THREE.Group();
+    head.position.set(x, floorY + 0.72, z);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 16), eyeBallMat);
+    ball.rotation.y = -Math.PI / 2; // texture's iris sits on +X; turn it to face +Z
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.022, 8, 32), camBodyMat);
+    head.add(ball, rim);
+    group.add(stand, neck, head);
+    trackers.push({ obj: head, speed: rand(1.5, 2.5) });
+  };
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + rand(-0.2, 0.2);
+    const r = rand(5, 11);
+    const x = coneCentre.x + Math.cos(a) * r;
+    const z = coneCentre.z + Math.sin(a) * r;
+    if (inRoom(x, z)) placeCamera(x, z, rand(2.2, 3.6));
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r = rand(2.5, 8);
+    const x = coneCentre.x + Math.cos(a) * r;
+    const z = coneCentre.z + Math.sin(a) * r;
+    if (inRoom(x, z)) placeWebcam(x, z);
+  }
+
+  // --- the puppet from her drawing: a small figure on strings ---
+  const inkMat = new THREE.MeshStandardMaterial({ color: 0x1e1d22, roughness: 0.8 });
+  const stringMat = new THREE.LineBasicMaterial({ color: 0x8f8f96, transparent: true, opacity: 0.7 });
+  disposables.push(inkMat, stringMat);
+  const puppet = new THREE.Group();
+  const bar = new THREE.Group();
+  const barA = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.035, 0.035), inkMat);
+  const barB = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.6), inkMat);
+  bar.add(barA, barB);
+  bar.position.y = 1.7;
+  const figure = new THREE.Group();
+  const limb = (len, r = 0.025) => new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), inkMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), inkMat);
+  head.position.y = 0.62;
+  const torso = limb(0.32, 0.04);
+  torso.position.y = 0.34;
+  const armL = limb(0.3); armL.position.set(-0.16, 0.36, 0); armL.rotation.z = 0.9;
+  const armR = limb(0.3); armR.position.set(0.16, 0.36, 0); armR.rotation.z = -0.9;
+  const legL = limb(0.34); legL.position.set(-0.07, 0, 0); legL.rotation.z = 0.15;
+  const legR = limb(0.34); legR.position.set(0.07, 0, 0); legR.rotation.z = -0.15;
+  figure.add(head, torso, armL, armR, legL, legR);
+  const stringGeo = new THREE.BufferGeometry();
+  const stringPts = new Float32Array(5 * 2 * 3);
+  stringGeo.setAttribute('position', new THREE.BufferAttribute(stringPts, 3));
+  const strings = new THREE.LineSegments(stringGeo, stringMat);
+  puppet.add(bar, figure, strings);
+  const puppetSpot = coneCentre.clone().add(new THREE.Vector3(3.2, 0, -3.4));
+  puppet.position.set(puppetSpot.x, floorY + 0.8, puppetSpot.z);
+  group.add(puppet);
+  const anchors = [
+    [barA, new THREE.Vector3(-0.45, 0, 0), armL, new THREE.Vector3(0, -0.15, 0)],
+    [barA, new THREE.Vector3(0.45, 0, 0), armR, new THREE.Vector3(0, -0.15, 0)],
+    [barB, new THREE.Vector3(0, 0, 0), head, new THREE.Vector3(0, 0.1, 0)],
+    [barB, new THREE.Vector3(0, 0, -0.3), legL, new THREE.Vector3(0, 0.12, 0)],
+    [barB, new THREE.Vector3(0, 0, 0.3), legR, new THREE.Vector3(0, 0.12, 0)],
+  ];
+  // a long thread from the bar up into the mist: someone else holds it
+  const holdGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.7, 0), new THREE.Vector3(0, 12, 0)]);
+  puppet.add(new THREE.Line(holdGeo, stringMat));
+
+  // --- breathing mist ---
+  const BASE_FOG = 0.05;
+
+  const eyePos = new THREE.Vector3();
+  const near = new THREE.Vector3();
+  const inv = new THREE.Matrix4();
+  const lookM = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+  let t = 0;
+  let scene = null;
+
+  return {
+    object3D: group,
+    update(delta, _raycaster, camera) {
+      t += delta;
+      if (!camera) return;
+      camera.getWorldPosition(eyePos);
+      if (!scene) { let p = group; while (p.parent) p = p.parent; scene = p; }
+
+      // heavy, uneven breath: the mist closes in, eases, closes in again
+      if (scene.fog?.isFogExp2) {
+        const breath = Math.pow(Math.sin(t * (Math.PI * 2 / 6.5)) * 0.5 + 0.5, 2);
+        scene.fog.density = BASE_FOG + breath * 0.028;
+      }
+
+      watchers.forEach((w) => {
+        w.mesh.position.y = w.base + Math.sin(t * 0.4 + w.phase) * 0.08;
+        w.mesh.lookAt(eyePos);
+        w.nextBlink -= delta;
+        if (w.nextBlink <= 0) { w.blink = 0.18; w.nextBlink = rand(2, 9); }
+        let open = 1;
+        if (w.blink > 0) { w.blink -= delta; open = Math.abs((w.blink / 0.18) * 2 - 1); }
+        w.mesh.scale.set(w.size, w.size * Math.max(0.05, open), 1);
+      });
+
+      trackers.forEach((c) => {
+        lookM.lookAt(eyePos, c.obj.getWorldPosition(_tmp), UP);
+        q.setFromRotationMatrix(lookM);
+        if (c.obj.parent) {
+          inv.extractRotation(c.obj.parent.matrixWorld);
+          q.premultiply(new THREE.Quaternion().setFromRotationMatrix(inv).invert());
+        }
+        c.obj.quaternion.slerp(q, 1 - Math.exp(-c.speed * delta));
+        if (c.led) c.led.visible = Math.sin(t * 3 + c.speed * 5) > -0.2;
+      });
+
+      // the web: pushed aside where you walk into it; stretched too far, it snaps
+      vessels.forEach((v) => {
+        if (v.snapped > 0) {
+          if (v.snapped < 1) { v.snapped = Math.min(1, v.snapped + delta * 1.4); buildSnapped(v); }
+          return;
+        }
+        const mid = _tmp.copy(v.a).lerp(v.b, 0.5);
+        mid.y -= v.sag;
+        mid.add(v.push);
+        let d = Infinity;
+        const pts = [v.a, mid.clone(), v.b];
+        for (let i = 0; i < 2; i++) {
+          closestOnSegment(eyePos, pts[i], pts[i + 1], near);
+          d = Math.min(d, near.distanceTo(eyePos));
+        }
+        const REACH = 0.55;
+        if (d < REACH) {
+          const away = near.copy(pts[1]).sub(eyePos);
+          away.y *= 0.3;
+          if (away.lengthSq() < 1e-6) away.set(0, -1, 0);
+          v.push.addScaledVector(away.normalize(), (REACH - d) * 0.9);
+          v.dirty = true;
+        } else if (v.push.lengthSq() > 1e-5) {
+          // elastic: it eases back when you step away
+          v.push.multiplyScalar(Math.exp(-2.2 * delta));
+          if (v.push.lengthSq() < 1e-5) v.push.set(0, 0, 0);
+          v.dirty = true;
+        }
+        if (v.push.length() > 1.1) {
+          v.snapped = 0.001;
+          buildSnapped(v);
+          return;
+        }
+        if (v.dirty) buildVessel(v);
+      });
+      vesselMat.emissiveIntensity = 0.8 + Math.sin(t * 2.2) * 0.35;
+
+      // the puppet hangs and sways; its strings follow its limbs
+      puppet.rotation.y = Math.sin(t * 0.3) * 0.5;
+      figure.rotation.z = Math.sin(t * 0.9) * 0.08;
+      armL.rotation.z = 0.9 + Math.sin(t * 1.3) * 0.35;
+      armR.rotation.z = -0.9 + Math.sin(t * 1.1 + 1) * 0.35;
+      legL.rotation.x = Math.sin(t * 0.8) * 0.3;
+      legR.rotation.x = -Math.sin(t * 0.8) * 0.3;
+      puppet.updateMatrixWorld(true);
+      const pInv = new THREE.Matrix4().copy(puppet.matrixWorld).invert();
+      anchors.forEach(([fromObj, fromLocal, toObj, toLocal], i) => {
+        const a = fromLocal.clone().applyMatrix4(fromObj.matrixWorld).applyMatrix4(pInv);
+        const b = toLocal.clone().applyMatrix4(toObj.matrixWorld).applyMatrix4(pInv);
+        stringPts.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6);
+      });
+      stringGeo.attributes.position.needsUpdate = true;
+    },
+    dispose() {
+      disposables.forEach((d) => d.dispose());
+      vessels.forEach((v) => v.mesh?.geometry?.dispose());
+    },
+  };
+}

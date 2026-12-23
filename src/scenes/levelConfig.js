@@ -24,7 +24,8 @@ export const LEVELS = [
     glb: '/models/P1.glb',
     spawn: [0, 0, 3],
     color: 0xff8787,
-    sky: { type: 'equirect', url: '/sky/p1.jpg' },
+    // "the whole tone is grey" (the participant): no stars, a grey mist
+    sky: { type: 'color', color: 0x4a4c50 },
     envHdr: '/hdr/Bright_Michigan_Fun_Room.exr',
   },
   {
