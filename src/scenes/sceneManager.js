@@ -412,6 +412,8 @@ export class SceneManager {
     this.scene.fog = level.id === 'p2' ? new THREE.FogExp2(0x241506, 0.022)
       // P1: the grey mist from the participant's account (it breathes; see createWatchedRoom)
       : level.id === 'p1' ? new THREE.FogExp2(0x464a50, 0.05)
+      // P7: a light sky-coloured haze, so the trees fade into the sky with distance
+      : level.id === 'p7' ? new THREE.FogExp2(0xc9d3de, 0.011)
       : null;
 
     const crystalPositions = new Map();

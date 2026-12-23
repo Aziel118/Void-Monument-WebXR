@@ -327,9 +327,15 @@ export function setupTreeDissolve(root) {
   treeMaterial.name = 'p7-tree-dissolving';
   treeMaterial.transparent = false;
   treeMaterial.opacity = 1;
+  // softer, airier tree that sits in the same cool light as the sky: the
+  // bark is lifted toward a misty grey-violet, and its edges fade into the
+  // sky colour (a soft rim), so it reads less as a heavy dark cut-out
+  treeMaterial.color.lerp(new THREE.Color(0x8c8794), 0.3);
+  uniforms.uMist = { value: new THREE.Color(0xc9d3de) };
   treeMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uCut = uniforms.uCut;
     shader.uniforms.uBud = uniforms.uBud;
+    shader.uniforms.uMist = uniforms.uMist;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float tip;\nvarying float vTip;\nvarying vec3 vTreeWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTip = tip;\nvTreeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -337,6 +343,7 @@ export function setupTreeDissolve(root) {
       .replace('#include <common>', `#include <common>
 uniform float uCut;
 uniform vec3 uBud;
+uniform vec3 uMist;
 varying float vTip;
 varying vec3 vTreeWorld;
 float treeHash(vec3 p) {
@@ -359,7 +366,15 @@ float treeNoise(vec3 p) {
   if (edge < 0.0) discard;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // the last sliver before it comes apart glows bud green
-  totalEmissiveRadiance += uBud * (1.0 - smoothstep(0.0, 0.025, edge)) * step(uCut, 1.0) * 1.2;`);
+  totalEmissiveRadiance += uBud * (1.0 - smoothstep(0.0, 0.025, edge)) * step(uCut, 1.0) * 1.2;`)
+      .replace('#include <opaque_fragment>', `
+  // a veil of the sky's own colour over the whole tree, a little more on
+  // surfaces turned away from the light: softer, airier, one palette
+  {
+    float shade = 1.0 - clamp(dot(outgoingLight, vec3(0.333)) * 2.5, 0.0, 1.0);
+    outgoingLight = mix(outgoingLight, uMist * 0.8, 0.12 + 0.1 * shade);
+  }
+  #include <opaque_fragment>`);
   };
   treeMaterial.customProgramCacheKey = () => 'p7-tree-tip-dissolve';
   treeMeshes.forEach((mesh) => { mesh.material = treeMaterial; });
