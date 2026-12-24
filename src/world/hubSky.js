@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 
 // A sky for the hub's opening view (draft), drawn once when the hub loads:
-// a calm, luminous sky with soft cloud banks parting round a light behind
-// the monument; below the horizon, a sea of cloud. The clouds drift slowly
-// sideways (see the dome in hubEffects.js).
+// clouds turning in a slow spiral round an opening of light behind the
+// monument, cool blue, darker slate where the cloud is thick and far from the
+// light, silver at the edges near it; below the horizon, a sea of cloud.
+// It is drawn into one panorama texture (no cost per frame); the spiral
+// turns by rotating that panorama about the axis of the light.
 
 const W = 4096; // the cloud layers (4096 is the widest a headset reliably takes)
 const H = 2048;
@@ -50,45 +52,8 @@ const fragmentShader = /* glsl */ `
       float n = fbm(p + fbm(p * 1.8));
       float a = smoothstep(0.42, 0.72, n + 0.55 * (1.0 - smoothstep(0.0, 1.0, r)) - 0.35) * (1.0 - smoothstep(0.55, 1.0, r));
       float top = clamp(0.55 + c.y * 0.6 + (n - 0.5) * 0.8, 0.0, 1.0);   // lit from above
-      vec3 col = mix(vec3(0.62, 0.68, 0.80), vec3(0.97, 0.98, 1.0), top);
+      vec3 col = mix(vec3(0.30, 0.37, 0.52), vec3(0.78, 0.83, 0.93), top);
       gl_FragColor = vec4(toLinear(col), a);
-      return;
-    }
-
-    // the rings of cloud round the light, one band per row of the atlas:
-    // x goes once round the light, y across the band from its edge nearest
-    // the light outward. r: shade (0 lit .. 1 in shadow), g: the bright rim
-    // where the cloud faces the light, a: cloud
-    if (uMode == 4) {
-      float N = 8.0;
-      float k = floor(vUv.y * N);
-      float v = fract(vUv.y * N);
-      float u = vUv.x * 6.2831853;
-      // where this pixel of the band actually is in the sky (same band
-      // layout as the dome), so the billows are round, not streaked
-      float a0 = 0.16 + 0.17 * k + 0.012 * k * k;
-      float w = 0.32 + 0.06 * k;
-      float ang = a0 + v * w;
-      vec3 S = normalize(uSun);
-      vec3 b1 = normalize(cross(S, vec3(0.0, 1.0, 0.0)));
-      vec3 b2 = cross(b1, S);
-      vec3 P = S * cos(ang) + (b1 * cos(u - 3.1415927) + b2 * sin(u - 3.1415927)) * sin(ang);
-      vec2 c = vec2(cos(u), sin(u));
-      float R1 = 2.0 + k * 0.45;     // the big lobes of the ring's edge
-      float edge = fbm(vec3(c * R1, k * 3.7 + uSeed));
-      float e = 0.06 + 0.4 * smoothstep(0.25, 0.75, edge);
-      vec3 q = P * (9.0 + k * 1.5) + vec3(k * 13.1);
-      float bill = fbm(q + fbm(q * 0.6 + 2.0) * 0.9);
-      float fine = fbm(q * 3.0 + 5.0);
-      // fine streaks running round the ring (brushed, layered cloud)
-      float streak = fbm(vec3(c * (R1 * 1.2), v * (14.0 + k * 2.0) + k * 9.0) + vec3(bill * 1.5));
-      float rad = v + (bill - 0.5) * 0.3 + (fine - 0.5) * 0.06 + (streak - 0.5) * 0.1;
-      float presence = smoothstep(e - 0.02, e + 0.18, rad) * (1.0 - smoothstep(0.62, 1.0, v));
-      presence *= smoothstep(0.3, 0.55, fbm(P * 3.2 + vec3(k * 5.3 + 1.0)) + 0.1);
-      presence *= 0.85 + 0.15 * smoothstep(0.3, 0.7, streak);   // thinner between the streaks: see-through
-      float shade = clamp(smoothstep(e, e + 0.5, rad) * 0.8 + (0.5 - bill) * 0.45 + (0.5 - streak) * 0.35, 0.0, 1.0);
-      float rim = exp(-pow((rad - e - 0.03) / 0.08, 2.0)) * smoothstep(0.45, 0.7, bill) * 0.7;
-      gl_FragColor = vec4(shade, rim, 0.0, presence);
       return;
     }
 
@@ -103,22 +68,20 @@ const fragmentShader = /* glsl */ `
     float ang = acos(clamp(dot(d, S), -1.0, 1.0));   // 0 at the light
     float az = atan(dot(d, b2), dot(d, b1));
     float up = d.y;
-    vec3 zenith = vec3(0.27, 0.40, 0.67);
-    vec3 horizon = vec3(0.76, 0.82, 0.92);
+    vec3 zenith = vec3(0.17, 0.27, 0.50);
+    vec3 horizon = vec3(0.52, 0.61, 0.78);
     float nearLight = exp(-ang * 1.4);
 
     if (uMode == 0) {
       // --- the sky itself, the light, and below a sea of cloud ---
       vec3 col = mix(horizon, zenith, smoothstep(-0.05, 0.75, up));
-      col += vec3(0.95, 0.97, 1.0) * (exp(-ang * ang * 10.0) * 0.6 + exp(-ang * 1.6) * 0.2);
-      float side = smoothstep(0.2, -0.9, dot(normalize(vec3(d.x, 0.0, d.z)), b1));
-      col = mix(col, vec3(0.80, 0.74, 0.86), side * exp(-abs(up) * 5.0) * 0.35);
+      col += vec3(0.85, 0.9, 1.0) * (exp(-ang * ang * 12.0) * 0.8 + exp(-ang * 2.2) * 0.14);
       if (up < 0.04) {
         float dd = max(-up, 0.02);
         vec2 g = d.xz / dd * 0.12;
         float sea = fbm(vec3(g, 0.0) * 1.2 + fbm(vec3(g * 0.6, 3.0)));
         float topLit = smoothstep(0.35, 0.72, sea);
-        vec3 seaCol = mix(vec3(0.50, 0.57, 0.71), vec3(0.93, 0.95, 0.99), topLit);
+        vec3 seaCol = mix(vec3(0.24, 0.30, 0.44), vec3(0.80, 0.85, 0.95), topLit);
         float haze = exp(-max(-up, 0.0) * 9.0);
         seaCol = mix(seaCol, horizon, clamp(haze * 0.75 + smoothstep(0.03, 0.0, -up), 0.0, 1.0));
         col = mix(col, seaCol, smoothstep(0.04, -0.01, up));
@@ -127,20 +90,30 @@ const fragmentShader = /* glsl */ `
       return;
     }
 
-    // --- a layer of soft cloud (A: the main bank, B: thinner, higher) ---
-    // only its shape is stored here (r: thickness, a: cover); the colour,
-    // the opening round the light and the bright edges are put on in the
-    // dome, so the layer can drift across the sky while the light stays put
+    // --- a layer of cloud turning round the light (A: the main bank, B: thinner, nearer) ---
     bool B = uMode == 2;
-    vec3 p = d * vec3(1.0, 2.4, 1.0) * (B ? 4.2 : 2.8) + vec3(uSeed);   // flatter, like real cloud banks
-    float w = fbm(p * 1.4 + 4.0);
-    float dens = fbm(p + vec3(1.3 * w, 0.6 * w, 1.7 * w));
-    dens += (fbm(p * 6.0 + 2.0) - 0.5) * 0.08;   // fine detail at the edges
-    float lo = B ? 0.57 : 0.5;
-    float cover = smoothstep(lo, lo + (B ? 0.12 : 0.16), dens);
-    cover *= smoothstep(-0.02, 0.10, up) * (1.0 - smoothstep(0.55, 0.95, up) * (B ? 0.2 : 0.6));
-    float thick = smoothstep(lo + 0.04, lo + 0.3, dens);
-    gl_FragColor = vec4(thick, 0.0, 0.0, cover * (B ? 0.75 : 1.0));
+    float swirl = 1.0 - smoothstep(0.3, 2.2, ang);
+    float az2 = az + (B ? 1.0 : 1.35) * log(ang + 0.06) * swirl + 0.8 * swirl;
+    float R = (B ? 3.0 : 2.2) * sin(min(ang, 1.5707)) + 0.35;
+    vec3 q = vec3(ang * (B ? 9.0 : 6.5), cos(az2) * R, sin(az2) * R);
+    vec3 iso = d * (B ? 4.5 : 3.2);
+    vec3 p = mix(iso, q, swirl) + vec3(uSeed);
+    float w = fbm(p * 1.6 + 4.0);
+    float dens = fbm(p + vec3(0.0, 2.0 * w, 1.3 * w));
+    dens += (fbm(p * 7.0 + 2.0) - 0.5) * 0.09;   // fine detail at the edges
+
+    float open = smoothstep(B ? 0.22 : 0.16, B ? 0.6 : 0.5, ang);
+    float rim = B ? 0.0 : exp(-pow((ang - 0.62) / 0.22, 2.0)) * 0.12;
+    float lo = B ? 0.56 : 0.47 - rim;
+    float cover = smoothstep(lo, lo + (B ? 0.14 : 0.2), dens) * open;
+
+    vec3 lit = mix(vec3(0.58, 0.65, 0.80), vec3(0.96, 0.97, 1.0), nearLight);
+    vec3 shade = mix(vec3(0.13, 0.17, 0.29), vec3(0.42, 0.50, 0.68), nearLight);
+    float thick = smoothstep(lo + 0.03, lo + 0.33, dens);
+    vec3 cloud = mix(lit, shade, clamp(thick * (1.2 - nearLight * 0.5), 0.0, 1.0));
+    float edge = (1.0 - smoothstep(lo, lo + 0.18, dens)) * nearLight;
+    cloud += vec3(0.55, 0.6, 0.66) * edge;
+    gl_FragColor = vec4(toLinear(clamp(cloud, 0.0, 1.0)), cover * (B ? 0.85 : 1.0));
   }`;
 
 function renderInto(renderer, w, h, mode, sunDir, seed, mips) {
@@ -150,9 +123,8 @@ function renderInto(renderer, w, h, mode, sunDir, seed, mips) {
     minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
     anisotropy: 4,
   });
-  rt.texture.colorSpace = mode === 1 || mode === 2 || mode === 4 ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-  if (mode === 4) rt.texture.wrapS = THREE.RepeatWrapping;
-  if (mode !== 3 && mode !== 4) rt.texture.mapping = THREE.EquirectangularReflectionMapping;
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
+  if (mode !== 3) rt.texture.mapping = THREE.EquirectangularReflectionMapping;
   const mat = new THREE.ShaderMaterial({
     uniforms: { uSun: { value: sunDir.clone() }, uMode: { value: mode }, uSeed: { value: seed } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -194,14 +166,12 @@ export function createVortexSky(renderer, sunDir) {
   const base = renderInto(renderer, 4096, 2048, 0, sunDir, 0, true);
   const a = renderInto(renderer, W, H, 1, sunDir, 0, false);
   const b = renderInto(renderer, W, H, 2, sunDir, 7.3, false);
-  const rings = renderInto(renderer, 2048, 2048, 4, sunDir, 2.0, false);
   const puffs = [0, 1, 2, 3].map((i) => renderInto(renderer, 512, 512, 3, sunDir, 11.0 + i * 5.7, true));
-  const all = [base, a, b, rings, ...puffs];
+  const all = [base, a, b, ...puffs];
   return {
     texture: base.texture,
     layerA: a.texture,
     layerB: b.texture,
-    rings: rings.texture,
     puffs: puffs.map((r) => r.texture),
     dispose: () => all.forEach((r) => r.dispose()),
   };
