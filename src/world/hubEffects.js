@@ -111,6 +111,8 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       uRotA: { value: new THREE.Matrix3() },
       uRotB: { value: new THREE.Matrix3() },
       uSun: { value: SUN_DIR.clone() },
+      uRings: { value: null },
+      uTime: { value: 0 },
     },
     depthWrite: false,
     depthTest: false,
@@ -133,41 +135,47 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       vec2 eq(vec3 d) {
         return vec2(atan(d.z, d.x) * 0.1591549 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5);
       }
-      float hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }
-      float rayNoise(float x) {
-        float i = floor(x); float f = fract(x);
-        return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f));
-      }
+      uniform sampler2D uRings;
+      uniform float uTime;
       void main() {
         vec3 d = normalize(vDir);
         vec3 S = normalize(uSun);
         vec4 col = texture2D(uBase, eq(d));
         float ang = acos(clamp(dot(d, S), -1.0, 1.0));
-        float nearLight = exp(-ang * 1.6);
-        // the clouds part round the light
-        float open = smoothstep(0.2, 0.62, ang);
-        vec4 a = texture2D(uA, eq(uRotA * d));
-        vec4 b = texture2D(uB, eq(uRotB * d));
-        float ca = a.a * open;
-        float cb = b.a * smoothstep(0.26, 0.7, ang);
-        // cloud colour: luminous near the light, soft blue-grey further off,
-        // with bright edges where it thins toward the light
-        vec3 litC = mix(vec3(0.80, 0.85, 0.94), vec3(1.0, 0.99, 0.96), nearLight);
-        vec3 shadeC = mix(vec3(0.50, 0.57, 0.72), vec3(0.80, 0.83, 0.92), nearLight);
-        vec3 cA = mix(litC, shadeC, a.r * (1.0 - nearLight * 0.55));
-        cA += vec3(1.0, 0.97, 0.9) * (1.0 - a.r) * nearLight * 0.35;
-        vec3 cB = mix(litC, shadeC, b.r * 0.6);
-        col.rgb = mix(col.rgb, cA, ca);
-        col.rgb = mix(col.rgb, cB, cb);
-        // light falling from the opening in rays, brightest through the clouds' gaps
         vec3 b1 = normalize(cross(S, vec3(0.0, 1.0, 0.0)));
         vec3 b2 = cross(b1, S);
-        float az = atan(dot(d, b2), dot(d, b1));
-        float rays = rayNoise(az * 9.55 + 3.0) * 0.6 + rayNoise(az * 23.0) * 0.4;
-        rays = smoothstep(0.45, 0.95, rays) * smoothstep(0.15, 0.4, ang) * exp(-ang * 1.3);
-        col.rgb += vec3(1.0, 0.98, 0.92) * rays * (1.0 - ca * 0.7) * 0.32;
-        // the light itself, over everything
-        col.rgb += vec3(1.0, 0.98, 0.94) * exp(-ang * ang * 22.0) * 0.7;
+        float az = atan(dot(d, b2), dot(d, b1)) * 0.1591549 + 0.5; // 0..1, matches the atlas
+        float aboveSea = smoothstep(-0.04, 0.06, d.y);
+
+        // far off, away from the light: ordinary soft cloud drifting by
+        vec4 a = texture2D(uA, eq(uRotA * d));
+        float far = smoothstep(1.7, 2.4, ang) * aboveSea;
+        col.rgb = mix(col.rgb, mix(vec3(0.82, 0.86, 0.94), vec3(0.52, 0.59, 0.74), a.r), a.a * far);
+
+        // rings of cloud round the light, from the farthest (innermost,
+        // pale and soft) to the nearest (outermost, deeper in tone, firmer)
+        for (int i = 0; i < 8; i++) {
+          float k = float(i);
+          float t = k / 7.0;
+          float a0 = 0.16 + 0.17 * k + 0.012 * k * k;   // where the band starts
+          float w = 0.32 + 0.06 * k;                       // how wide it is
+          float v = (ang - a0) / w;
+          if (v <= 0.0 || v >= 1.0) continue;
+          float spin = (0.006 - 0.0011 * k) * uTime * (mod(k, 2.0) < 1.0 ? 1.0 : -0.7); // each ring turns slowly, its own way
+          vec4 r = texture2D(uRings, vec2(az + spin + v * 0.06 + k * 0.02, (k + clamp(v, 0.02, 0.98)) / 8.0));
+          // one side of the sky deeper (slate), the other paler with a little lilac
+          t = smoothstep(0.22, 1.05, ang);   // tone by how far from the light, so the dark comes in within view
+          float sideK = dot(normalize(d - S * dot(d, S)), b1);
+          vec3 lit = mix(vec3(0.90, 0.93, 1.0), vec3(0.62, 0.69, 0.86), t);
+          vec3 shadow = mix(vec3(0.50, 0.58, 0.78), vec3(0.17, 0.22, 0.38), t);
+          shadow = mix(shadow, shadow * vec3(0.78, 0.8, 0.9), smoothstep(-0.2, 0.9, sideK) * t);
+          lit = mix(lit, vec3(0.82, 0.78, 0.90), smoothstep(0.1, -0.9, sideK) * t * 0.45);
+          vec3 c = mix(lit, shadow, clamp(r.r * 1.15 + t * 0.4, 0.0, 1.0)) + vec3(1.0, 0.99, 0.97) * r.g * (0.5 - 0.25 * t);
+          float alpha = r.a * mix(0.6, 0.97, t) * mix(1.0, aboveSea, step(0.9, a0)) * (1.0 - smoothstep(1.9, 2.5, ang));
+          col.rgb = mix(col.rgb, c, alpha);
+        }
+        // a soft brightness at the very centre, over the far rings
+        col.rgb += vec3(0.9, 0.94, 1.0) * exp(-ang * ang * 30.0) * 0.35;
         gl_FragColor = vec4(min(col.rgb, vec3(1.0)), 1.0);
         #include <colorspace_fragment>
       }`,
@@ -189,7 +197,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   const puffs = [];
   const puffGroup = new THREE.Group();
   group.add(puffGroup);
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 14; i++) {
     const front = i < 8;
     const mat = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0, toneMapped: false });
     const sp = new THREE.Sprite(mat);
@@ -309,11 +317,13 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       domeMat.uniforms.uBase.value = skyCache.texture;
       domeMat.uniforms.uA.value = skyCache.layerA;
       domeMat.uniforms.uB.value = skyCache.layerB;
+      domeMat.uniforms.uRings.value = skyCache.rings;
       dome.visible = true;
       puffs.forEach((p) => { p.mat.map = skyCache.puffs[p.tex]; p.mat.opacity = p.o; p.mat.needsUpdate = true; });
     },
     update(delta) {
       t += delta;
+      domeMat.uniforms.uTime.value = t;
       // the two cloud layers drift slowly sideways; the higher one a little faster
       rotQ.setFromAxisAngle(UP, t * 0.006);
       domeMat.uniforms.uRotA.value.setFromMatrix4(rotM.makeRotationFromQuaternion(rotQ));
