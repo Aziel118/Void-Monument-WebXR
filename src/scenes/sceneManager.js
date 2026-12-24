@@ -3,6 +3,8 @@ import { LEVELS } from './levelConfig.js';
 import { loadLevelRoot } from './modelLoader.js';
 import { registerRotator, clearRotators } from '../behaviors/rotateSelfY.js';
 import { createPortal, makeFeatherTexture } from '../world/portal.js';
+import { createP4Enclosure } from '../world/p4Effects.js';
+import { createHubLake } from '../world/hubLake.js';
 import { createHubGodlight, EYE as HUB_EYE } from '../world/hubEffects.js';
 import { createP6Changes } from '../world/p6Effects.js';
 import { applyEnvironment } from '../world/environment.js';
@@ -332,6 +334,13 @@ export class SceneManager {
           opacity: 0.3,
         };
       }
+      if (level.id === 'p4') {
+        const closed = createP4Enclosure(root);
+        if (closed) {
+          this.content.add(closed.object3D);
+          this._activeEffects.push(closed);
+        }
+      }
       if (level.id === 'p6') {
         const p6 = createP6Changes(root, spawn, () => this.getXrStick?.() ?? { x: 0, y: 0 });
         this.content.add(p6.object3D);
@@ -515,6 +524,10 @@ export class SceneManager {
       const godlight = createHubGodlight({ spawn: pos.clone().setY(pos.y + 1.6), monumentCenter, root, scene: this.scene });
       this.content.add(godlight.object3D);
       this._activeEffects.push(godlight);
+      // a still mirror lake at your feet (world/hubLake.js)
+      const lake = createHubLake({ y: pos.y });
+      this.content.add(lake.object3D);
+      this._activeEffects.push(lake);
     }
 
     this.playerRig.position.copy(spawn.position);
