@@ -141,6 +141,9 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
         col.rgb = mix(col.rgb, a.rgb, a.a * sky);
         vec4 b = texture2D(uB, eq(uRotB * d));
         col.rgb = mix(col.rgb, b.rgb, b.a * sky);
+        // a veil of mist over the whole sky, thicker toward the horizon
+        float mist = 0.16 + 0.4 * exp(-abs(d.y) * 5.0);
+        col.rgb = mix(col.rgb, vec3(0.82, 0.86, 0.94), mist);
         // the light through the opening, over the clouds
         float ang = acos(clamp(dot(d, normalize(uSun)), -1.0, 1.0));
         col.rgb += vec3(0.8, 0.86, 1.0) * exp(-ang * ang * 26.0) * 0.6;
@@ -165,7 +168,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   const puffs = [];
   const puffGroup = new THREE.Group();
   group.add(puffGroup);
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 34; i++) {
     const front = i < 8;
     const mat = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0, toneMapped: false });
     const sp = new THREE.Sprite(mat);

@@ -68,8 +68,8 @@ const fragmentShader = /* glsl */ `
     float ang = acos(clamp(dot(d, S), -1.0, 1.0));   // 0 at the light
     float az = atan(dot(d, b2), dot(d, b1));
     float up = d.y;
-    vec3 zenith = vec3(0.17, 0.27, 0.50);
-    vec3 horizon = vec3(0.52, 0.61, 0.78);
+    vec3 zenith = vec3(0.30, 0.43, 0.68);
+    vec3 horizon = vec3(0.68, 0.76, 0.88);
     float nearLight = exp(-ang * 1.4);
 
     if (uMode == 0) {
@@ -81,7 +81,7 @@ const fragmentShader = /* glsl */ `
         vec2 g = d.xz / dd * 0.12;
         float sea = fbm(vec3(g, 0.0) * 1.2 + fbm(vec3(g * 0.6, 3.0)));
         float topLit = smoothstep(0.35, 0.72, sea);
-        vec3 seaCol = mix(vec3(0.24, 0.30, 0.44), vec3(0.80, 0.85, 0.95), topLit);
+        vec3 seaCol = mix(vec3(0.46, 0.53, 0.67), vec3(0.88, 0.91, 0.97), topLit);
         float haze = exp(-max(-up, 0.0) * 9.0);
         seaCol = mix(seaCol, horizon, clamp(haze * 0.75 + smoothstep(0.03, 0.0, -up), 0.0, 1.0));
         col = mix(col, seaCol, smoothstep(0.04, -0.01, up));
@@ -107,8 +107,8 @@ const fragmentShader = /* glsl */ `
     float lo = B ? 0.56 : 0.47 - rim;
     float cover = smoothstep(lo, lo + (B ? 0.14 : 0.2), dens) * open;
 
-    vec3 lit = mix(vec3(0.58, 0.65, 0.80), vec3(0.96, 0.97, 1.0), nearLight);
-    vec3 shade = mix(vec3(0.13, 0.17, 0.29), vec3(0.42, 0.50, 0.68), nearLight);
+    vec3 lit = mix(vec3(0.72, 0.78, 0.90), vec3(0.97, 0.98, 1.0), nearLight);
+    vec3 shade = mix(vec3(0.32, 0.38, 0.53), vec3(0.60, 0.67, 0.82), nearLight);
     float thick = smoothstep(lo + 0.03, lo + 0.33, dens);
     vec3 cloud = mix(lit, shade, clamp(thick * (1.2 - nearLight * 0.5), 0.0, 1.0));
     float edge = (1.0 - smoothstep(lo, lo + 0.18, dens)) * nearLight;

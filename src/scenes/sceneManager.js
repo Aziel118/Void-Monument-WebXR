@@ -420,6 +420,8 @@ export class SceneManager {
     this.scene.fog = level.id === 'p2' ? new THREE.FogExp2(0x241506, 0.022)
       // P1: the grey mist from the participant's account (it breathes; see createWatchedRoom)
       : level.id === 'p1' ? new THREE.FogExp2(0x464a50, 0.05)
+      // the hub: a light mist, so the far crystals and fragments soften
+      : level.isHub ? new THREE.FogExp2(0xcfd8e8, 0.014)
       : null;
 
     const crystalPositions = new Map();
