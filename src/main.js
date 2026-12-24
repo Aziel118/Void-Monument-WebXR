@@ -322,7 +322,12 @@ sceneManager.onLevelChange = (level, spawn, lighting) => {
   // the frost lifts off the scene.
   loadDetail.textContent = '';
   const id = level.id;
-  loadingCord.finish().then(() => {
+  // On the main island the loading screen also waits for the swirling sky,
+  // which the device draws itself (at most 25 s, then it lifts anyway).
+  const hub = level.isHub ? sceneManager._activeEffects.find((e) => e?.waitForSky) : null;
+  const skyReady = hub ? Promise.race([hub.waitForSky(), new Promise((r) => setTimeout(r, 25000))]) : Promise.resolve();
+  if (hub) loadDetail.textContent = 'Drawing the sky…';
+  skyReady.then(() => loadingCord.finish()).then(() => {
     if (loadingLevelId === id) hideOverlay();
   });
 };

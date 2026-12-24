@@ -204,3 +204,5 @@ export function createVortexSky(renderer, sunDir) {
   };
   return sky;
 }
+
+export const SKY_SMALL = SMALL;

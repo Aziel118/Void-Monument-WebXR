@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createVortexSky } from './hubSky.js';
+import { createVortexSky, SKY_SMALL } from './hubSky.js';
 
 let skyCache = null; // drawn once per visit to the site
 
@@ -194,6 +194,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   group.add(dome);
   disposables.push(dome.geometry, domeMat);
 
+
   // --- clouds floating near you: round the monument's base and drifting
   //     past between you and it ---
   const puffs = [];
@@ -318,8 +319,18 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   }
   placeFragments();
 
+  let rush = false;
+  const skyWaiters = [];
   return {
     object3D: group,
+    // The loading screen waits on this, so the swirling sky is there when it
+    // lifts (the old photo sky never shows on its own). Resolves at once
+    // if the sky is already up.
+    waitForSky() {
+      if (skyShown >= 1 && dome.visible) return Promise.resolve();
+      rush = true;
+      return new Promise((r) => skyWaiters.push(r));
+    },
     // after the level's own sky is applied: put the turning cloud sky in
     afterEnvironment(sc, renderer) {
       if (!renderer) return;
@@ -338,13 +349,16 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       t += delta;
       // the sky: drawn a little each frame, then faded in over the photo
       if (skyCache && skyRenderer && skyShown < 1) {
-        if (!skyCache.ready) skyCache.step(skyRenderer);
+        // while the loading screen is still up nobody is looking, so draw
+        // much faster (see waitForSky)
+        if (!skyCache.ready) skyCache.step(skyRenderer, rush ? (SKY_SMALL ? 6 : 16) : undefined);
         else {
           if (!dome.visible) {
             dome.visible = true;
             puffs.forEach((p) => { p.mat.map = skyCache.puffs[p.tex]; p.mat.needsUpdate = true; });
           }
-          skyShown = Math.min(1, skyShown + delta / 1.5);
+          skyShown = Math.min(1, skyShown + delta / (rush ? 0.4 : 1.5));
+          if (skyShown >= 1) { rush = false; skyWaiters.splice(0).forEach((r) => r()); }
           domeMat.uniforms.uFade.value = skyShown;
           puffs.forEach((p) => { p.mat.opacity = p.o * skyShown; });
           if (skyShown >= 1 && scene) scene.background = null;
