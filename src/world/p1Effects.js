@@ -987,7 +987,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
     // the big ones higher up in the mist, small ones anywhere, some low down
     const y = size > 1.8 ? rand(3.5, 7) : Math.random() < 0.2 ? rand(0.3, 1.2) : rand(1.0, 6.8);
     mesh.position.set(x, floorY + y, z);
-    mesh.scale.set(size, size * 0.85, size); // a little narrower
+    mesh.scale.setScalar(size);
     group.add(mesh);
     watchers.push({ mesh, size, base: mesh.position.y, phase: rand(0, 6), ease: rand(1.5, 3.5), tilt: rand(-0.25, 0.25) });
   }
@@ -1353,7 +1353,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
         lookObj.lookAt(0, 0, 0);
         lookObj.rotateZ(e.roll);
         const open = 1 - Math.pow(Math.max(0, Math.sin(T * (6.28 / e.blink) + e.phase)), 40); // a blink now and then
-        wallS.set(e.size, e.size * 0.85 * Math.max(0.05, open), e.size);
+        wallS.set(e.size, e.size * Math.max(0.05, open), e.size);
         wallM.compose(wallP, lookObj.quaternion, wallS);
         e.inst.setMatrixAt(e.j, wallM);
       });
@@ -1388,12 +1388,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
   };
   const switchCamera = (c) => {
     c.on = !c.on;
-    if (c.on) {
-      c.wake = 1.2; // snaps back to you, quickly
-    } else {
-      // the others notice: their lights flicker fast and they turn to you
-      trackers.forEach((o) => { if (o.kind === 'cam' && o !== c && o.on) o.alarm = 1.8; });
-    }
+    if (c.on) c.wake = 1.2; // snaps back to you, quickly
     c.lens.material = c.on ? lensMat : lensOffMat;
   };
   const lensOffMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.6, metalness: 0.1 });
