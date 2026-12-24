@@ -164,6 +164,8 @@ const fly = setupFlyControls({
 });
 
 renderer.xr.addEventListener('sessionstart', () => fly.releaseIfLocked());
+renderer.xr.addEventListener('sessionstart', () => { playerRig.userData.xrPresenting = true; });
+renderer.xr.addEventListener('sessionend', () => { playerRig.userData.xrPresenting = false; playerRig.rotation.z = 0; });
 
 // Where the visitor is pointing, for things that react to being touched
 // (P7's trees): the headset's controller / hand rays; on a computer the
@@ -326,6 +328,9 @@ function stepFov(now) {
   camera.updateProjectionMatrix();
   if (t >= 1) fovTween = null;
 }
+
+// a level can send the visitor on (P6's white space leads out to the monument)
+window.addEventListener('void-monument:travel', (event) => travelTo(event.detail));
 
 function travelTo(id) {
   if (renderer.xr.isPresenting || reducedMotion || id === sceneManager.current) {

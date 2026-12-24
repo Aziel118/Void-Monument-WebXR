@@ -3,6 +3,7 @@ import { LEVELS } from './levelConfig.js';
 import { loadLevelRoot } from './modelLoader.js';
 import { registerRotator, clearRotators } from '../behaviors/rotateSelfY.js';
 import { createPortal, makeFeatherTexture } from '../world/portal.js';
+import { createP6Changes } from '../world/p6Effects.js';
 import { applyEnvironment } from '../world/environment.js';
 import { applyP7Overrides, createBubbleField, setupTreeDissolve, createRain } from '../world/p7Effects.js';
 import {
@@ -329,6 +330,11 @@ export class SceneManager {
           opacity: 0.3,
         };
       }
+      if (level.id === 'p6') {
+        const p6 = createP6Changes(root, spawn);
+        this.content.add(p6.object3D);
+        this._activeEffects.push(p6);
+      }
       if (level.id === 'p1') {
         const classified = classifyShards(root);
         const eyeballs = replaceConeShardsWithEyeballs(root, classified);
@@ -454,6 +460,10 @@ export class SceneManager {
     if (token !== this._loadToken) return;
 
     this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds, crystalColours, crystalNodes);
+    if (level.id === 'p6') {
+      // P6 has no ball to click: the way out is walking into the light
+      this.portals.children.forEach((p) => { p.visible = false; p.userData.targetLevelId = null; });
+    }
     this.current = level.id;
     if (this.onLevelChange) this.onLevelChange(level, spawn, { light: primaryLight, bbox: bboxInfo });
   }
