@@ -76,16 +76,13 @@ const fragmentShader = /* glsl */ `
       // --- the sky itself, the light, and below a sea of cloud ---
       vec3 col = mix(horizon, zenith, smoothstep(-0.05, 0.75, up));
       col += vec3(0.85, 0.9, 1.0) * (exp(-ang * ang * 12.0) * 0.8 + exp(-ang * 2.2) * 0.14);
-      if (up < 0.04) {
-        float dd = max(-up, 0.02);
-        vec2 g = d.xz / dd * 0.12;
-        float sea = fbm(vec3(g, 0.0) * 1.2 + fbm(vec3(g * 0.6, 3.0)));
-        float topLit = smoothstep(0.35, 0.72, sea);
-        vec3 seaCol = mix(vec3(0.46, 0.53, 0.67), vec3(0.88, 0.91, 0.97), topLit);
-        float haze = exp(-max(-up, 0.0) * 9.0);
-        seaCol = mix(seaCol, horizon, clamp(haze * 0.75 + smoothstep(0.03, 0.0, -up), 0.0, 1.0));
-        col = mix(col, seaCol, smoothstep(0.04, -0.01, up));
-      }
+      // below: no ground, no sea line; the sky just goes on into pale mist,
+      // with faint soft wisps in it
+      float below = smoothstep(0.12, -0.5, up);
+      float wisp = fbm(d * 3.0 + 2.0);
+      vec3 mistCol = mix(vec3(0.80, 0.85, 0.93), vec3(0.70, 0.77, 0.89), smoothstep(-0.1, -0.9, up));
+      mistCol += (wisp - 0.5) * 0.06;
+      col = mix(col, mistCol, below);
       gl_FragColor = vec4(toLinear(clamp(col, 0.0, 1.0)), 1.0);
       return;
     }

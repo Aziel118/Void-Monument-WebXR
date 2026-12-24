@@ -15,7 +15,7 @@ let skyCache = null; // drawn once per visit to the site
 
 // One light, behind the monument as seen from where you arrive: the sky's
 // opening (hubSky.js), the halo, the shafts and the sunlight all come from it.
-export const EYE = new THREE.Vector3(-0.5, -1.4, 40); // eye height; you stand a little below the monument's base
+export const EYE = new THREE.Vector3(-0.5, -1.9, 26); // eye height; below the monument and back from it, looking up at it whole
 const SUN_EL = THREE.MathUtils.degToRad(40); // behind the monument's upper body
 export const SUN_DIR = new THREE.Vector3(0, Math.sin(SUN_EL), Math.cos(SUN_EL));
 const SOURCE = EYE.clone().addScaledVector(SUN_DIR, 120);
@@ -163,13 +163,13 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       void main() {
         vec3 d = normalize(vDir);
         vec4 col = texture2D(uBase, eq(d));
-        float sky = smoothstep(-0.03, 0.07, d.y);   // clouds stay above the sea
+        float sky = smoothstep(-0.45, 0.12, d.y);   // the clouds thin out downward into the mist, no line
         vec4 a = texture2D(uA, eq(uRotA * d));
         col.rgb = mix(col.rgb, a.rgb, a.a * sky);
         vec4 b = texture2D(uB, eq(uRotB * d));
         col.rgb = mix(col.rgb, b.rgb, b.a * sky);
         // a veil of mist over the whole sky, thicker toward the horizon
-        float mist = 0.16 + 0.4 * exp(-abs(d.y) * 5.0);
+        float mist = 0.16 + 0.3 * exp(-abs(d.y) * 4.0);
         col.rgb = mix(col.rgb, vec3(0.82, 0.86, 0.94), mist);
         // the light through the opening, over the clouds
         float ang = acos(clamp(dot(d, normalize(uSun)), -1.0, 1.0));
@@ -202,13 +202,13 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
     const size = front ? 9 + Math.random() * 10 : 14 + Math.random() * 22;
     sp.scale.set(size, size * 0.62, 1);
     sp.raycast = () => {};
-    const ang = front ? (Math.random() - 0.5) * 2.2 - Math.PI / 2 : Math.random() * Math.PI * 2;
+    const ang = front ? (Math.random() - 0.5) * 2.2 - Math.PI / 2 : Math.PI / 2 + (Math.random() - 0.5) * 3.4; // the rest behind and beside it, not in front of the crystals
     puffs.push({
       sp,
       mat,
-      r: front ? 14 + Math.random() * 8 : 20 + Math.random() * 40,
+      r: front ? 14 + Math.random() * 8 : 12 + Math.random() * 16,
       a: ang,
-      y: front ? -6 + Math.random() * 8 : -6 + Math.random() * 20,
+      y: front ? -8 + Math.random() * 4 : -5 + Math.random() * 6,
       w: (Math.random() < 0.5 ? -1 : 1) * (0.008 + Math.random() * 0.01),
       bob: Math.random() * 6.28,
       o: front ? 0.4 + Math.random() * 0.2 : 0.5 + Math.random() * 0.25,

@@ -421,7 +421,7 @@ export class SceneManager {
       // P1: the grey mist from the participant's account (it breathes; see createWatchedRoom)
       : level.id === 'p1' ? new THREE.FogExp2(0x464a50, 0.05)
       // the hub: a light mist, so the far crystals and fragments soften
-      : level.isHub ? new THREE.FogExp2(0xcfd8e8, 0.014)
+      : level.isHub ? new THREE.FogExp2(0xcfd8e8, 0.008)
       : null;
 
     const crystalPositions = new Map();
@@ -462,7 +462,7 @@ export class SceneManager {
       // against the light behind it
       const monumentCenter = new THREE.Vector3(-1, 11, 58);
       const pos = new THREE.Vector3(HUB_EYE.x, HUB_EYE.y - 1.6, HUB_EYE.z);
-      spawn = { position: pos, forward: monumentCenter.clone().sub(pos).setY(0).normalize(), lookAt: new THREE.Vector3(-1, 12, 58) };
+      spawn = { position: pos, forward: monumentCenter.clone().sub(pos).setY(0).normalize(), lookAt: new THREE.Vector3(-1, 16, 58) };
       const godlight = createHubGodlight({ spawn: pos.clone().setY(pos.y + 1.6), monumentCenter, root, scene: this.scene });
       this.content.add(godlight.object3D);
       this._activeEffects.push(godlight);
