@@ -273,11 +273,13 @@ export function createBubbleField(volumeMeshes, groundY) {
 //  - the particles form a large, visible cloud around the tree that winds
 //    and drifts like the original animation, but much finer: sizes vary,
 //    most of them small;
-//  - the particles glow green; the broken branch ends themselves do not glow.
+//  - the particles glow in two greens: the fresh green of the first version
+//    and 新绿, the tender yellow-green of new buds; branch ends do not glow;
+//  - only the part that will come apart goes misty; what stays, stays solid.
 // Let go and it all slowly gathers back into the tree.
 // Particles move entirely in the shader (no per-frame loop over them).
 const BUD_GREEN = new THREE.Color(0xb4e86a);
-const CUT = 0.78; // fully dissolved, the outer 78% of each tree (by reach) is particles
+const CUT = 0.5; // fully dissolved, the outer half of each tree (by reach) is particles; the rest stays solid
 const VEIL_END = 0.3; // first 30% of the progress: the tree goes misty, nothing comes apart yet
 
 export function setupTreeDissolve(root, getPointerRays = () => []) {
@@ -353,8 +355,12 @@ float treeNoise(vec3 p) {
   if (edge < 0.0) discard;`)
       .replace('#include <opaque_fragment>', `
   // going misty: the sky's colour seeps in and the tree thins to see-through
-  outgoingLight = mix(outgoingLight, uMist * 0.8, uVeil * 0.3);
-  diffuseColor.a *= 1.0 - uVeil * 0.28;
+  // only the part that is going to come apart goes misty: the trunk and
+  // main branches that stay keep their own colour, solid (P7: "keep some
+  // solid tree, not the whole thing ghostly")
+  float willGo = smoothstep(${(1 - CUT).toFixed(2)}, ${(1 - CUT + 0.15).toFixed(2)}, vTip);
+  outgoingLight = mix(outgoingLight, uMist * 0.8, uVeil * 0.3 * willGo);
+  diffuseColor.a *= 1.0 - uVeil * 0.28 * willGo;
   #include <opaque_fragment>`);
   };
   treeMaterial.customProgramCacheKey = () => 'p7-tree-veil-dissolve';
@@ -367,6 +373,7 @@ float treeNoise(vec3 p) {
   const axis = new Float32Array(COUNT * 3); // the tree's base: they wind around its vertical axis
   const seed = new Float32Array(COUNT);
   const size = new Float32Array(COUNT);
+  const hue = new Float32Array(COUNT); // 0 the fresh green she liked .. 1 the tender bud green she described
   for (let i = 0; i < COUNT; i++) {
     const sm = samples[Math.floor(Math.random() * samples.length)];
     pos.set([sm.x + (Math.random() - 0.5) * 0.3, sm.y + (Math.random() - 0.5) * 0.3, sm.z + (Math.random() - 0.5) * 0.3], i * 3);
@@ -375,6 +382,7 @@ float treeNoise(vec3 p) {
     seed[i] = Math.random();
     // mostly small, a few larger: a steep falloff
     size[i] = 0.14 + Math.pow(Math.random(), 3) * 0.6;
+    hue[i] = Math.random() < 0.5 ? Math.random() * 0.3 : 0.7 + Math.random() * 0.3;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -382,12 +390,14 @@ float treeNoise(vec3 p) {
   geometry.setAttribute('axis', new THREE.BufferAttribute(axis, 3));
   geometry.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   geometry.setAttribute('size', new THREE.BufferAttribute(size, 1));
+  geometry.setAttribute('hue', new THREE.BufferAttribute(hue, 1));
   const particleMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uCut: uniforms.uCut,
       uTime: uniforms.uTime,
       uTwist: { value: 0 },
       uColor: { value: new THREE.Color(0x4ade80) }, // the first version's green, which she liked
+      uBudColor: { value: BUD_GREEN.clone() }, // 新绿, as she described it
       uMap: { value: makeGlowTexture() },
       uScale: { value: 600 },
     },
@@ -396,6 +406,8 @@ float treeNoise(vec3 p) {
       attribute vec3 axis;
       attribute float seed;
       attribute float size;
+      attribute float hue;
+      varying float vHue;
       uniform float uCut;
       uniform float uTime;
       uniform float uTwist;
@@ -419,6 +431,7 @@ float treeNoise(vec3 p) {
           p += vec3(sin(uTime * (0.3 + seed * 0.3) + seed * 40.0), sin(uTime * (0.25 + seed * 0.2) + seed * 17.0), cos(uTime * (0.28 + seed * 0.3) + seed * 29.0)) * 0.6 * life;
         }
         vAlpha = gone > 0.0 ? smoothstep(0.0, 0.08, life) * (0.75 + 0.25 * fract(seed * 7.3)) : 0.0;
+        vHue = hue;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = max(1.2, size * uScale / -mv.z);
         gl_Position = projectionMatrix * mv;
@@ -427,12 +440,14 @@ float treeNoise(vec3 p) {
     // added light, the original fresh green
     fragmentShader: `
       uniform vec3 uColor;
+      uniform vec3 uBudColor;
       uniform sampler2D uMap;
       varying float vAlpha;
+      varying float vHue;
       void main() {
         if (vAlpha <= 0.001) discard;
         vec4 t = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(uColor * t.rgb * vAlpha, 1.0) * t.a;
+        gl_FragColor = vec4(mix(uColor, uBudColor, vHue) * t.rgb * vAlpha, 1.0) * t.a;
       }`,
     transparent: true,
     depthWrite: false,
