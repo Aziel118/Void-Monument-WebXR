@@ -198,7 +198,7 @@ function findReturnTrigger(levelId, root) {
 // recolour). P6's crystal is near black, so its halo is a dark smoke.
 const CRYSTAL_GLOW = {
   p1: { color: 0xf0487e }, // red crystal, pink-red
-  p2: { color: 0x9b63c8 }, // purple with a gold crown
+  p2: { color: 0xe0a050 }, // her sunset gold
   p3: { color: 0x3d63e6 }, // deep blue
   p4: { color: 0xf03cc4 }, // magenta
   p5: { color: 0xa98be0 }, // lavender amethyst
@@ -447,6 +447,45 @@ export class SceneManager {
           o.material.color.setHex(0x1a3576);
           o.material.emissive.setHex(0x050f30);
         });
+        // P2's crystal takes the colours of her space inside: a sunset
+        // gradient from deep amber through gold to pale sand along its length
+        crystals.filter((c) => /^p2(_\d+)?$/i.test(c.name)).forEach((crystal) => {
+          crystal.traverse((o) => {
+            if (!o.isMesh) return;
+            o.geometry.computeBoundingBox();
+            const size = o.geometry.boundingBox.getSize(new THREE.Vector3());
+            const axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            const lo = o.geometry.boundingBox.min.getComponent(axis);
+            const hi = o.geometry.boundingBox.max.getComponent(axis);
+            const m = o.material.clone();
+            m.color.setHex(0xffffff);
+            m.emissive.setHex(0x3a2008);
+            m.onBeforeCompile = (shader) => {
+              shader.uniforms.uRange = { value: new THREE.Vector2(lo, hi) };
+              shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', '#include <common>\nuniform vec2 uRange;\nvarying float vAlong;')
+                .replace('#include <begin_vertex>', `#include <begin_vertex>\nvAlong = (position[${axis}] - uRange.x) / (uRange.y - uRange.x);`);
+              shader.fragmentShader = shader.fragmentShader
+                .replace('#include <common>', '#include <common>\nvarying float vAlong;')
+                .replace('#include <map_fragment>', `#include <map_fragment>
+                  {
+                    // P2's sky: deep amber, gold at the horizon, pale sand below
+                    vec3 c0 = vec3(0.50, 0.20, 0.05);
+                    vec3 c1 = vec3(0.95, 0.56, 0.14);
+                    vec3 c2 = vec3(1.00, 0.84, 0.55);
+                    float t = clamp(vAlong, 0.0, 1.0);
+                    vec3 g = t < 0.5 ? mix(c2, c1, t * 2.0) : mix(c1, c0, (t - 0.5) * 2.0);
+                    float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                    diffuseColor.rgb = g * (0.6 + 0.6 * lum);
+                    p2Glow = g;
+                  }`)
+                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += p2Glow * 0.4;')
+                .replace('void main() {', 'void main() {\nvec3 p2Glow = vec3(0.0);');
+            };
+            m.customProgramCacheKey = () => `p2-sunset-${axis}`;
+            o.material = m;
+          });
+        });
         // each crystal's glow takes the colour the crystal itself shows
         crystals.forEach((crystal) => {
           const id = crystal.name.toLowerCase().replace(/_\d+$/, '');
@@ -581,7 +620,11 @@ export class SceneManager {
             const crystal = crystalNodes.get(target.id);
             crystal?.traverse((o) => {
               if (!o.isMesh || !o.material?.emissive) return;
-              o.material = o.material.clone();
+              const prev = o.material;
+              o.material = prev.clone();
+              // a clone loses any shader change made earlier (P2's gradient): keep it
+              o.material.onBeforeCompile = prev.onBeforeCompile;
+              o.material.customProgramCacheKey = prev.customProgramCacheKey;
               o.material.emissive.lerp(new THREE.Color(shown.color), 0.45);
             });
           }
