@@ -15,7 +15,7 @@ import {
   createWatchedRoom,
   batchStillDuplicates,
 } from '../world/p1Effects.js';
-import { createFingerThreads, createSunAtmosphere, createSightBoundary } from '../world/p2Effects.js';
+import { createFingerThreads, createSunAtmosphere, createHandForest } from '../world/p2Effects.js';
 import { createStarDome, createTerrainCollision } from '../world/p3Effects.js';
 import { createIslandsOfLight } from '../world/p3Islands.js';
 
@@ -362,8 +362,11 @@ export class SceneManager {
         const threads = createFingerThreads(root);
         if (threads) this.content.add(threads);
 
-        const boundary = createSightBoundary(root, spawn.position.y);
-        if (boundary) this._activeEffects.push(boundary);
+        // her feedback: no wall at the hands; a forest of hands and threads
+        // under a net that closes over the whole world; feet on the ground
+        const forest = createHandForest(root, spawn.position);
+        this.content.add(forest.object3D);
+        this._activeEffects.push(forest);
 
         let sun = null;
         root.traverse((obj) => {
