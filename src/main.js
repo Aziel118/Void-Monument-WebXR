@@ -247,7 +247,7 @@ function applyLevelLighting({ light, bbox }, level) {
   }
   const scale = level?.lightScale ?? 1;
   sun.intensity *= scale;
-  hemi.intensity = (level?.backlight ? 0.22 : 0.35) * scale;
+  hemi.intensity = 0.35 * scale;
   const cam = sun.shadow.camera;
   const extent = Math.max(bbox.radius * 1.2, 5);
   cam.left = -extent;

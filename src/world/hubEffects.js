@@ -96,8 +96,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
     if (!o.isMesh || !/^(New Material|Default-Material)$/.test(o.material?.name ?? '')) return;
     if (touched.has(o.material)) return;
     touched.add(o.material);
-    o.material.envMapIntensity = 0.3;
-    o.material.color.lerp(new THREE.Color(0x4f6f7c), 0.3);
+    o.material.envMapIntensity = 1.0;
   });
 
   // --- the sky dome (its pictures come in afterEnvironment) ---
@@ -134,18 +133,42 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       vec2 eq(vec3 d) {
         return vec2(atan(d.z, d.x) * 0.1591549 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5);
       }
+      float hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+      float rayNoise(float x) {
+        float i = floor(x); float f = fract(x);
+        return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f));
+      }
       void main() {
         vec3 d = normalize(vDir);
+        vec3 S = normalize(uSun);
         vec4 col = texture2D(uBase, eq(d));
-        float sky = smoothstep(-0.03, 0.07, d.y);   // clouds stay above the sea
+        float ang = acos(clamp(dot(d, S), -1.0, 1.0));
+        float nearLight = exp(-ang * 1.6);
+        // the clouds part round the light
+        float open = smoothstep(0.2, 0.62, ang);
         vec4 a = texture2D(uA, eq(uRotA * d));
-        col.rgb = mix(col.rgb, a.rgb, a.a * sky);
         vec4 b = texture2D(uB, eq(uRotB * d));
-        col.rgb = mix(col.rgb, b.rgb, b.a * sky);
-        // the light through the opening, over the clouds
-        float ang = acos(clamp(dot(d, normalize(uSun)), -1.0, 1.0));
-        col.rgb += vec3(0.8, 0.86, 1.0) * exp(-ang * ang * 26.0) * 0.6;
-        gl_FragColor = vec4(col.rgb, 1.0);
+        float ca = a.a * open;
+        float cb = b.a * smoothstep(0.26, 0.7, ang);
+        // cloud colour: luminous near the light, soft blue-grey further off,
+        // with bright edges where it thins toward the light
+        vec3 litC = mix(vec3(0.80, 0.85, 0.94), vec3(1.0, 0.99, 0.96), nearLight);
+        vec3 shadeC = mix(vec3(0.50, 0.57, 0.72), vec3(0.80, 0.83, 0.92), nearLight);
+        vec3 cA = mix(litC, shadeC, a.r * (1.0 - nearLight * 0.55));
+        cA += vec3(1.0, 0.97, 0.9) * (1.0 - a.r) * nearLight * 0.35;
+        vec3 cB = mix(litC, shadeC, b.r * 0.6);
+        col.rgb = mix(col.rgb, cA, ca);
+        col.rgb = mix(col.rgb, cB, cb);
+        // light falling from the opening in rays, brightest through the clouds' gaps
+        vec3 b1 = normalize(cross(S, vec3(0.0, 1.0, 0.0)));
+        vec3 b2 = cross(b1, S);
+        float az = atan(dot(d, b2), dot(d, b1));
+        float rays = rayNoise(az * 9.55 + 3.0) * 0.6 + rayNoise(az * 23.0) * 0.4;
+        rays = smoothstep(0.45, 0.95, rays) * smoothstep(0.15, 0.4, ang) * exp(-ang * 1.3);
+        col.rgb += vec3(1.0, 0.98, 0.92) * rays * (1.0 - ca * 0.7) * 0.32;
+        // the light itself, over everything
+        col.rgb += vec3(1.0, 0.98, 0.94) * exp(-ang * ang * 22.0) * 0.7;
+        gl_FragColor = vec4(min(col.rgb, vec3(1.0)), 1.0);
         #include <colorspace_fragment>
       }`,
   });
@@ -207,17 +230,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   // they fall from the sun past the monument and down toward the sea in
   // front of it and to either side, so you see them from the side, as
   // streaks fanning out from behind the monument
-  const ends = [
-    // [x, y, z, radius at the far end, strength]
-    [-30, -25, 52, 9, 0.5],
-    [-17, -25, 44, 6, 0.6],
-    [-6, -25, 40, 4.5, 0.55],
-    [7, -25, 42, 5.5, 0.6],
-    [19, -25, 47, 7, 0.55],
-    [34, -25, 55, 10, 0.4],
-    [-44, -10, 66, 8, 0.3],
-    [46, -8, 70, 8, 0.3],
-  ];
+  const ends = []; // the rays are drawn in the sky itself now
   ends.forEach(([x, y, z, r, k]) => {
     const end = new THREE.Vector3(x, y, z);
     const axis = end.clone().sub(SOURCE);
@@ -269,6 +282,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   const sc = new THREE.Vector3();
   let t = 0;
   const rotQ = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
   const rotM = new THREE.Matrix4();
   function placeFragments() {
     fragData.forEach((f, i) => {
@@ -291,7 +305,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       if (!skyCache) skyCache = createVortexSky(renderer, SUN_DIR);
       // shown on a dome round the eye, exactly as drawn (no tone mapping)
       sc.background = null;
-      sc.environment = skyCache.texture;
+      // the monument keeps the light of the original sky photo, its own jade
       domeMat.uniforms.uBase.value = skyCache.texture;
       domeMat.uniforms.uA.value = skyCache.layerA;
       domeMat.uniforms.uB.value = skyCache.layerB;
@@ -300,10 +314,10 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
     },
     update(delta) {
       t += delta;
-      // the two cloud layers turn round the light; the nearer one faster
-      rotQ.setFromAxisAngle(SUN_DIR, t * 0.010);
+      // the two cloud layers drift slowly sideways; the higher one a little faster
+      rotQ.setFromAxisAngle(UP, t * 0.006);
       domeMat.uniforms.uRotA.value.setFromMatrix4(rotM.makeRotationFromQuaternion(rotQ));
-      rotQ.setFromAxisAngle(SUN_DIR, t * 0.018 + 1.3);
+      rotQ.setFromAxisAngle(UP, t * 0.010 + 1.3);
       domeMat.uniforms.uRotB.value.setFromMatrix4(rotM.makeRotationFromQuaternion(rotQ));
       puffs.forEach((p) => {
         const a = p.a + t * p.w;
