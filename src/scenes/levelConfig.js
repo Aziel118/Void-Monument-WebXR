@@ -58,11 +58,15 @@ export const LEVELS = [
     sky: { type: 'color', color: 0x0d1426 },
     lightScale: 0.35,
   },
-  { id: 'p4', title: 'P4', glb: '/models/P4.glb', spawn: [0, 0, 3], color: 0x69db7c },
-  { id: 'p5', title: 'P5', glb: '/models/P5.glb', spawn: [0, 0, 3], color: 0xda77f2 },
+  // The ids p4/p5/p6 are the original Unity scene names; the titles are the
+  // participants' numbers (they had been put on the wrong scenes): this room
+  // with the game controllers is P5, the white temple is P6, the black box
+  // and tunnel (id p6) is P4.
+  { id: 'p4', title: 'P5', glb: '/models/P4.glb', spawn: [0, 0, 3], color: 0x69db7c },
+  { id: 'p5', title: 'P6', glb: '/models/P5.glb', spawn: [0, 0, 3], color: 0xda77f2 },
   {
     id: 'p6',
-    title: 'P6',
+    title: 'P4',
     glb: '/models/P6.glb',
     spawn: [0, 0, 3],
     color: 0xffd43b,

@@ -443,6 +443,24 @@ export class SceneManager {
     if (level.isHub) {
       const crystals = findCrystalNodes(root);
       if (crystals.length > 0) {
+        // Three crystals were placed in each other's spots. Each crystal keeps
+        // its own look and its own space; they move round one place so the
+        // numbers run in order round the monument: the black one (black box,
+        // tunnel) to the P4 spot, the pink one (the room with the game
+        // controllers) to the P5 spot, the white one (the queue) to the P6
+        // spot. Their titles are in levelConfig.js.
+        const byName = (n) => crystals.find((c) => c.name.toLowerCase() === n);
+        const [c4, c5, c6] = ['p4', 'p5', 'p6'].map(byName);
+        if (c4 && c5 && c6) {
+          const [w4, w5, w6] = [c4, c5, c6].map((c) => c.getWorldPosition(new THREE.Vector3()));
+          const place = (c, w) => {
+            c.position.copy(c.parent ? c.parent.worldToLocal(w.clone()) : w);
+            c.updateMatrixWorld(true);
+          };
+          place(c6, w4); // black → the P4 spot
+          place(c4, w5); // pink → the P5 spot
+          place(c5, w6); // white → the P6 spot
+        }
         crystals.forEach((crystal) => {
           registerRotator(crystal, { speed: 25, clockwise: true });
           crystalPositions.set(crystal.name.toLowerCase(), crystal.getWorldPosition(new THREE.Vector3()));
