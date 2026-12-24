@@ -119,27 +119,85 @@ export function createP6Changes(root, spawn) {
   group.add(endLight);
 
   // --- the white space ---
+  // First a short passage of white panels (the same kind as the tunnel's,
+  // lacquered white), then a wide square platform of glossy white whose
+  // edges dissolve into the white all round: no visible boundary anywhere,
+  // nothing in it. Soft white, not glaring.
+  const SOFT_WHITE = new THREE.Color(0xe2e1dd);
   const voidGroup = new THREE.Group();
   voidGroup.visible = false;
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0.05, envMapIntensity: 0 });
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(400, 96), floorMat);
+  const whiteLacquer = new THREE.MeshStandardMaterial({ color: 0xf4f3f0, roughness: 0.12, metalness: 0.1, envMapIntensity: 0 });
+  disposables.push(whiteLacquer);
+  const PASSAGE = 14;
+  const passage = new THREE.InstancedMesh(panelGeo, whiteLacquer, 150);
+  for (let i = 0; i < passage.count; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r = rand(1.5, 2.4);
+    const z = VOID_AT.z + rand(0, PASSAGE);
+    e.set(rand(-0.05, 0.05), rand(-0.05, 0.05), a - Math.PI / 2);
+    q.setFromEuler(e);
+    // thinning out toward the platform: the passage opens rather than ends
+    const thin = (z - VOID_AT.z) / PASSAGE;
+    const sc = Math.random() < thin * 0.8 ? 0.0001 : 1;
+    m.compose(new THREE.Vector3(VOID_AT.x + Math.cos(a) * r, VOID_AT.y + 1.6 + Math.sin(a) * r, z), q, new THREE.Vector3(rand(0.8, 1.6) * sc, 1, rand(1.2, 3) * sc));
+    passage.setMatrixAt(i, m);
+  }
+  passage.instanceMatrix.needsUpdate = true;
+  passage.computeBoundingSphere();
+  // the platform: square, its edges fading into the white
+  const edge = document.createElement('canvas');
+  edge.width = edge.height = 256;
+  {
+    const c = edge.getContext('2d');
+    const img = c.createImageData(256, 256);
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const d = Math.max(Math.abs(x - 127.5), Math.abs(y - 127.5)) / 127.5; // square distance
+        const a = 1 - Math.min(1, Math.max(0, (d - 0.55) / 0.45));
+        const v = Math.round(255 * a * a * (3 - 2 * a));
+        const k = (y * 256 + x) * 4;
+        img.data[k] = img.data[k + 1] = img.data[k + 2] = v;
+        img.data[k + 3] = 255;
+      }
+    }
+    c.putImageData(img, 0, 0);
+  }
+  const edgeTex = new THREE.CanvasTexture(edge);
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xfcfbf9, roughness: 0.14, metalness: 0.05, envMapIntensity: 0, transparent: true, alphaMap: edgeTex, depthWrite: false });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.copy(VOID_AT);
+  floor.position.set(VOID_AT.x, VOID_AT.y, VOID_AT.z + PASSAGE + 40);
   floor.name = 'p6-white-floor';
+  // under the passage, the same white
+  const passFloor = new THREE.Mesh(new THREE.PlaneGeometry(6, PASSAGE + 6), floorMat);
+  passFloor.rotation.x = -Math.PI / 2;
+  passFloor.position.set(VOID_AT.x, VOID_AT.y, VOID_AT.z + PASSAGE / 2);
   // a soft glint on the glossy floor that travels with you
-  const glint = new THREE.PointLight(0xffffff, 18, 14, 1.4);
-  const voidLight = new THREE.HemisphereLight(0xffffff, 0xf2f2f2, 2.2);
-  voidGroup.add(floor, glint, voidLight);
+  const glint = new THREE.PointLight(0xffffff, 10, 14, 1.4);
+  const voidLight = new THREE.HemisphereLight(0xffffff, 0xeeeeee, 1.4);
+  voidGroup.add(passage, floor, passFloor, glint, voidLight);
   group.add(voidGroup);
-  disposables.push(floor.geometry, floorMat);
+  disposables.push(floor.geometry, passFloor.geometry, floorMat, edgeTex);
+
+  // --- no visible edge outside the tunnel either: the dark lacquered floor
+  //     runs on into the night far past sight, with an unseen limit ---
+  const groundY = -5.9;
+  const outerFloor = new THREE.Mesh(new THREE.CircleGeometry(320, 96), black ?? new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.28, metalness: 0.58 }));
+  outerFloor.rotation.x = -Math.PI / 2;
+  outerFloor.position.set(AXIS.x, groundY - 0.03, (START_Z + END_Z) / 2);
+  group.add(outerFloor);
+  disposables.push(outerFloor.geometry);
+  const LIMIT = 70;
+  const LIMIT_C = new THREE.Vector2(AXIS.x, (START_Z + END_Z) / 2);
 
   // --- a white veil in front of the eyes for the passage (works in the headset too) ---
-  const veilMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false });
+  const veilMat = new THREE.MeshBasicMaterial({ color: 0xe8e7e3, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false });
   const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), veilMat);
   veil.renderOrder = 999;
   veil.frustumCulled = false;
   disposables.push(veil.geometry, veilMat);
 
+  const DIM = new THREE.Color(0xb7b8b8);
   let roll = 0;
   let stage = 'tunnel'; // tunnel -> toWhite -> white -> toMonument
   let stageT = 0;
@@ -161,9 +219,9 @@ export function createP6Changes(root, spawn) {
     voidStart = rig.position.clone();
     voidGroup.visible = true;
     if (scene) {
-      scene.background = new THREE.Color(0xffffff);
+      scene.background = DIM.clone();
       scene.environment = null;
-      scene.fog = new THREE.FogExp2(0xffffff, 0.035);
+      scene.fog = new THREE.FogExp2(DIM.getHex(), 0.03);
     }
   }
 
@@ -179,7 +237,17 @@ export function createP6Changes(root, spawn) {
       // a slight breathing of the glare
       glareMat.opacity = 0.85 + Math.sin(stageT * 0.9) * 0.1;
       if (stage === 'toWhite') veilMat.opacity = Math.min(1, stageT / 2.2);
-      else if (stage === 'white') veilMat.opacity = Math.max(0, 1 - stageT / 3.0); // a slow, kind opening onto white
+      else if (stage === 'white') {
+        // a slow, kind opening: the veil lifts over 4 s while the white
+        // itself brightens from a soft grey over 8 s, never glaring
+        veilMat.opacity = Math.max(0, 1 - stageT / 4.0);
+        if (scene?.background?.isColor) {
+          const k = Math.min(1, stageT / 8);
+          scene.background.copy(DIM).lerp(SOFT_WHITE, k);
+          if (scene.fog) scene.fog.color.copy(scene.background);
+          voidLight.intensity = 0.8 + k * 0.6;
+        }
+      }
       else if (stage === 'toMonument') veilMat.opacity = Math.min(1, stageT / 1.8);
       else veilMat.opacity = 0;
       if (stage === 'white' && camera) {
@@ -218,7 +286,16 @@ export function createP6Changes(root, spawn) {
             rig.position.x -= dx * (1 - k);
             rig.position.y -= dy * (1 - k);
           }
-        } else if (roll !== 0) {
+        } else {
+          const ox = rig.position.x - LIMIT_C.x;
+          const oz = rig.position.z - LIMIT_C.y;
+          const od = Math.hypot(ox, oz);
+          if (od > LIMIT) {
+            rig.position.x = LIMIT_C.x + (ox / od) * LIMIT;
+            rig.position.z = LIMIT_C.y + (oz / od) * LIMIT;
+          }
+        }
+        if (!inTunnel(head) && roll !== 0) {
           // outside the tunnel: level again
           roll *= 0.9;
           if (Math.abs(roll) < 0.002) roll = 0;
@@ -229,7 +306,7 @@ export function createP6Changes(root, spawn) {
       } else if (stage === 'white') {
         // the white floor; nothing here. Walk on, and you come out at the monument
         rig.position.y = VOID_AT.y;
-        if (voidStart && Math.hypot(rig.position.x - voidStart.x, rig.position.z - voidStart.z) > 32) {
+        if (voidStart && Math.hypot(rig.position.x - voidStart.x, rig.position.z - voidStart.z) > PASSAGE + 30) {
           stage = 'toMonument';
           stageT = 0;
         }
