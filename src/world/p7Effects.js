@@ -308,7 +308,7 @@ export function setupTreeDissolve(root, getPointerRays = () => []) {
     const tip = new Float32Array(pos.count);
     order.forEach((vi, rank) => { tip[vi] = rank / Math.max(1, pos.count - 1); });
     geo.setAttribute('tip', new THREE.BufferAttribute(tip, 1));
-    const step = Math.max(1, Math.floor(pos.count / 16000));
+    const step = Math.max(1, Math.floor(pos.count / 30000));
     for (let i = 0; i < pos.count; i += step) {
       if (tip[i] < 1 - CUT - 0.02) continue;
       samples.push({ x: world[i * 3], y: world[i * 3 + 1], z: world[i * 3 + 2], tip: tip[i], bx: base.x, by: base.y, bz: base.z });
@@ -367,7 +367,7 @@ float treeNoise(vec3 p) {
   treeMeshes.forEach((mesh) => { mesh.material = treeMaterial; });
 
   // --- the particles ---
-  const COUNT = Math.min(70000, samples.length * 5) || 1;
+  const COUNT = Math.min(80000, samples.length * 4) || 1;
   const pos = new Float32Array(COUNT * 3);
   const tipA = new Float32Array(COUNT);
   const axis = new Float32Array(COUNT * 3); // the tree's base: they wind around its vertical axis
@@ -376,7 +376,7 @@ float treeNoise(vec3 p) {
   const hue = new Float32Array(COUNT); // 0 the fresh green she liked .. 1 the tender bud green she described
   for (let i = 0; i < COUNT; i++) {
     const sm = samples[Math.floor(Math.random() * samples.length)];
-    pos.set([sm.x + (Math.random() - 0.5) * 0.3, sm.y + (Math.random() - 0.5) * 0.3, sm.z + (Math.random() - 0.5) * 0.3], i * 3);
+    pos.set([sm.x + (Math.random() - 0.5) * 0.18, sm.y + (Math.random() - 0.5) * 0.18, sm.z + (Math.random() - 0.5) * 0.18], i * 3);
     tipA[i] = sm.tip;
     axis.set([sm.bx, sm.by, sm.bz], i * 3);
     seed[i] = Math.random();
@@ -423,12 +423,14 @@ float treeNoise(vec3 p) {
           float r = length(rel.xz);
           float a = atan(rel.z, rel.x);
           float side = seed < 0.5 ? -1.0 : 1.0;
-          a += side * (0.25 + seed * 0.5) * life + side * uTwist * (0.4 + seed * 0.6);
-          r *= 1.0 + life * (0.25 + seed * 0.75);
-          rel = vec3(cos(a) * r, rel.y * (1.0 + life * 0.25) + life * (0.8 + seed * 3.5), sin(a) * r);
+          // stay where the branch was, so the particles still draw the tree:
+          // only a slight loosening outward and a little winding while it
+          // changes, then a gentle shimmer in place
+          a += side * uTwist * (0.02 + seed * 0.04) / max(r, 1.0) * 6.0;
+          r *= 1.0 + life * (0.02 + seed * 0.06);
+          rel = vec3(cos(a) * r, rel.y + life * (0.1 + seed * 0.35), sin(a) * r);
           p = axis + rel;
-          // an airy drift
-          p += vec3(sin(uTime * (0.3 + seed * 0.3) + seed * 40.0), sin(uTime * (0.25 + seed * 0.2) + seed * 17.0), cos(uTime * (0.28 + seed * 0.3) + seed * 29.0)) * 0.6 * life;
+          p += vec3(sin(uTime * (0.5 + seed * 0.6) + seed * 40.0), sin(uTime * (0.4 + seed * 0.5) + seed * 17.0), cos(uTime * (0.45 + seed * 0.6) + seed * 29.0)) * (0.08 + seed * 0.1) * life;
         }
         vAlpha = gone > 0.0 ? smoothstep(0.0, 0.08, life) * (0.75 + 0.25 * fract(seed * 7.3)) : 0.0;
         vHue = hue;
