@@ -211,16 +211,21 @@ export function createSunAtmosphere(sunWorldPos) {
     canvas.width = 64;
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
+    // feathered all round: no edge anywhere, top, bottom or sides
     const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, 'rgba(255,230,180,0.55)');
-    g.addColorStop(0.6, 'rgba(255,200,130,0.16)');
+    g.addColorStop(0, 'rgba(255,230,180,0)');
+    g.addColorStop(0.12, 'rgba(255,230,180,0.4)');
+    g.addColorStop(0.45, 'rgba(255,210,150,0.2)');
+    g.addColorStop(0.8, 'rgba(255,200,130,0.05)');
     g.addColorStop(1, 'rgba(255,200,130,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 256);
     const gx = ctx.createLinearGradient(0, 0, 64, 0);
-    gx.addColorStop(0, 'rgba(0,0,0,0)');
-    gx.addColorStop(0.5, 'rgba(0,0,0,1)');
-    gx.addColorStop(1, 'rgba(0,0,0,0)');
+    for (let k = 0; k <= 16; k++) {
+      const u = k / 16;
+      const a = Math.exp(-Math.pow((u - 0.5) / 0.2, 2) * 1.6);
+      gx.addColorStop(u, `rgba(0,0,0,${a.toFixed(3)})`);
+    }
     ctx.globalCompositeOperation = 'destination-in';
     ctx.fillStyle = gx;
     ctx.fillRect(0, 0, 64, 256);
@@ -237,6 +242,22 @@ export function createSunAtmosphere(sunWorldPos) {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
+    // seen edge-on a flat shaft becomes a hard line, and where it meets the
+    // sand it leaves one: it fades in both places
+    shaftMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vShaftW;\nvarying vec3 vShaftN;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvShaftW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvShaftN = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vShaftW;\nvarying vec3 vShaftN;')
+        .replace('#include <opaque_fragment>', `{
+            float facing = abs(dot(normalize(cameraPosition - vShaftW), vShaftN));
+            diffuseColor.a *= smoothstep(0.08, 0.6, facing) * smoothstep(0.7, 3.2, vShaftW.y);
+            outgoingLight *= smoothstep(0.08, 0.6, facing) * smoothstep(0.7, 3.2, vShaftW.y);
+          }
+          #include <opaque_fragment>`);
+    };
+    shaftMat.customProgramCacheKey = () => 'p2-shaft-soft';
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 20), shaftMat);
     plane.position.copy(sunWorldPos);
     plane.position.y -= 8;
@@ -546,11 +567,11 @@ export function createHandForest(root, spawnPos) {
               ${m.userData.rim ? `{
                 vec3 Vv = normalize(vViewPosition);
                 vec3 Lv = normalize((viewMatrix * vec4(normalize(uSunPos - vNetWorld), 0.0)).xyz);
-                float edge = pow(1.0 - clamp(abs(dot(normalize(normal), Vv)), 0.0, 1.0), 4.0);
+                float edge = pow(1.0 - clamp(abs(dot(normalize(normal), Vv)), 0.0, 1.0), 2.2);   // a wide, soft falloff
                 float against = pow(max(dot(-Vv, Lv), 0.0), 2.0);   // you look toward the sun past it
                 outgoingLight *= 1.0 - 0.55 * against * (1.0 - edge);
                 outgoingLight *= vec3(1.0, 0.96, 0.80);                // a faint yellow light over them               // its near side falls into shade
-                outgoingLight += vec3(1.0, 0.86, 0.48) * edge * (0.1 + 2.4 * against) * (1.0 - sh * 0.5);   // and pale yellow at their edges
+                outgoingLight += vec3(1.0, 0.86, 0.48) * edge * (0.06 + 0.9 * against) * (1.0 - sh * 0.5);   // and pale yellow at their edges
               }` : ''}
             }
             #include <opaque_fragment>`);
