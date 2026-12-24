@@ -140,6 +140,7 @@ const sceneManager = new SceneManager({ scene, playerRig, renderer });
 const xrState = setupControllers({ renderer, scene, playerRig, sceneManager });
 // lets a level put something in the visitor's hand in the headset (P3's phone)
 sceneManager.getHandAnchor = () => (renderer.xr.isPresenting ? xrState.getHandAnchor() : null);
+sceneManager.getHandAnchors = () => (renderer.xr.isPresenting ? xrState.getHandAnchors() : []);
 
 function interactAtCrosshair(point = screenCenter) {
   raycaster.setFromCamera(point, camera);

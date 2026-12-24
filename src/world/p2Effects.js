@@ -324,7 +324,7 @@ export function createSunAtmosphere(sunWorldPos) {
 // same thread closing over the whole world from the horizon, held at its
 // rim by the outer hands. You stay on the ground. The net's rim is as far
 // as you can go.
-export function createHandForest(root, spawnPos) {
+export function createHandForest(root, spawnPos, getHands = () => []) {
   const group = new THREE.Group();
   group.name = 'p2-hand-forest';
   const disposables = [];
@@ -654,11 +654,60 @@ export function createHandForest(root, spawnPos) {
   document.body.appendChild(vignette);
   disposables.push({ dispose: () => vignette.remove() });
 
+  // --- "'I' can be that puppet": fishing lines come down from the net and
+  // hold you, one to each hand and one above your head. In the headset they
+  // are tied to your real hands and follow them; on a screen, to where your
+  // hands would be, just below the edge of the view. ---
+  const puppetMat = fishingLineMaterial(1.3);
+  disposables.push(puppetMat);
+  const puppet = new THREE.InstancedMesh(threadGeo, puppetMat, 3);
+  puppet.name = 'p2-puppet-strings';
+  puppet.frustumCulled = false;
+  puppet.raycast = () => {};
+  group.add(puppet);
+  const pHead = new THREE.Vector3();
+  const pQ = new THREE.Quaternion();
+  const pEnds = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const pTop = new THREE.Vector3();
+  const pDummy = new THREE.Object3D();
+  const UPV = new THREE.Vector3(0, 1, 0);
+  const SCREEN_HANDS = [new THREE.Vector3(-0.3, -0.42, -0.5), new THREE.Vector3(0.3, -0.42, -0.5)];
+  const netHeightAt = (x, z) => {
+    const r = Math.min(NET - 0.5, Math.hypot(x - centre.x, z - centre.y));
+    return groundY + Math.sqrt(NET * NET - r * r) * 0.62;
+  };
+  function updatePuppet(camera, t) {
+    if (!camera) return;
+    camera.getWorldPosition(pHead);
+    camera.getWorldQuaternion(pQ);
+    const hands = getHands();
+    let n = 0;
+    if (hands.length) hands.slice(0, 2).forEach((h) => h.getWorldPosition(pEnds[n++]));
+    else SCREEN_HANDS.forEach((o) => pEnds[n++].copy(o).applyQuaternion(pQ).add(pHead));
+    pEnds[n++].copy(pHead).add(new THREE.Vector3(0, 0.32, 0)); // above the head
+    for (let i = 0; i < 3; i++) {
+      if (i >= n) { pDummy.scale.set(0, 0, 0); pDummy.updateMatrix(); puppet.setMatrixAt(i, pDummy.matrix); continue; }
+      const end = pEnds[i];
+      // each line goes up to the net, leaning a little, swaying very slightly
+      pTop.set(end.x + Math.sin(t * 0.3 + i) * 0.4 + (i - 1) * 0.6, 0, end.z + Math.cos(t * 0.25 + i * 2) * 0.4);
+      pTop.y = netHeightAt(pTop.x, pTop.z);
+      const dir = pTop.clone().sub(end);
+      const len = dir.length();
+      pDummy.position.copy(end).addScaledVector(dir, 0.5);
+      pDummy.scale.set(0.0025, len, 0.0025);
+      pDummy.quaternion.setFromUnitVectors(UPV, dir.normalize());
+      pDummy.updateMatrix();
+      puppet.setMatrixAt(i, pDummy.matrix);
+    }
+    puppet.instanceMatrix.needsUpdate = true;
+  }
+
   let tShadow = 0;
   return {
     object3D: group,
-    update(delta) {
+    update(delta, _raycaster, camera) {
       tShadow += delta;
+      updatePuppet(camera, tShadow);
       // the light shifts slowly; the shadow of the cage creeps over everything
       shadowUniforms.uShadowDrift.value.set(Math.sin(tShadow * 0.045) * 2.2, Math.sin(tShadow * 0.031 + 1.3) * 1.6);
       if (shadowUniforms.uNetShadow.value) shadowUniforms.uShadowOn.value = Math.min(1, shadowUniforms.uShadowOn.value + delta / 2);

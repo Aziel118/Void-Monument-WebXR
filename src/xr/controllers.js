@@ -115,6 +115,13 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
 
   // Where the visitor's (preferably right) hand is, for anything that should
   // be held in it: the controller grip, or the wrist of a tracked hand.
+  // every hand that is there: a controller's grip, or a tracked hand's wrist
+  state.getHandAnchors = () => {
+    const out = [];
+    grips.forEach((g) => { if (g.userData.connected) out.push(g); });
+    if (out.length === 0) trackedHands.forEach(({ xrHand }) => { if (xrHand.userData.connected) out.push(xrHand.joints?.wrist || xrHand); });
+    return out;
+  };
   state.getHandAnchor = () => {
     const pick = (list) => list.find((o) => o.userData.connected && o.userData.handedness === 'right') || list.find((o) => o.userData.connected);
     const grip = pick(grips);

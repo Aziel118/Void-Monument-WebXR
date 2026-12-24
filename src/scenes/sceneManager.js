@@ -364,7 +364,7 @@ export class SceneManager {
 
         // her feedback: no wall at the hands; a forest of hands and threads
         // under a net that closes over the whole world; feet on the ground
-        const forest = createHandForest(root, spawn.position);
+        const forest = createHandForest(root, spawn.position, () => this.getHandAnchors?.() ?? []);
         this.content.add(forest.object3D);
         this._activeEffects.push(forest);
 
