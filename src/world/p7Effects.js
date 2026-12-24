@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeGlowTexture } from './portal.js';
+import { assetUrl } from '../assetUrl.js';
 
 // P7-specific fixes/additions layered on top of the raw Unity export:
 //  - the real walkable ground is a giant flat "Plane" (material "Material.001")
@@ -26,43 +27,75 @@ function findMeshesByMaterialName(root, name) {
 let woodTexture = null;
 function makeWoodFloorTexture() {
   if (woodTexture) return woodTexture;
+  // Light oak planks laid in staggered rows, built from five plank photos
+  // (her oak floor reference set): each plank a random board, sometimes
+  // turned end to end, with a slight tone of its own and fine dark seams.
+  const S = 2048;
+  const COLS = 8;
+  const W = S / COLS;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = canvas.height = S;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#dcc094';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  const plankHeight = 64;
-  for (let y = 0; y < canvas.height; y += plankHeight) {
-    const tone = Math.random() * 18 - 9;
-    ctx.fillStyle = `rgba(${161 + tone | 0}, ${123 + tone | 0}, ${79 + tone | 0}, 0.35)`;
-    ctx.fillRect(0, y, canvas.width, plankHeight);
-
-    ctx.strokeStyle = 'rgba(96, 68, 40, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-    ctx.stroke();
-
-    for (let g = 0; g < 5; g++) {
-      const gy = y + 8 + Math.random() * (plankHeight - 16);
-      ctx.strokeStyle = `rgba(120, 88, 52, ${0.06 + Math.random() * 0.1})`;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      for (let x = 0; x <= canvas.width; x += 24) ctx.lineTo(x, gy + (Math.random() - 0.5) * 5);
-      ctx.stroke();
-    }
-  }
-
+  ctx.fillStyle = '#c9a77c';
+  ctx.fillRect(0, 0, S, S);
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(60, 60); // the "Plane" ground is thousands of units across
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
   woodTexture = texture;
+
+  const boards = [1, 2, 3, 4, 5].map((n) => {
+    const img = new Image();
+    img.src = assetUrl(`/textures/p7-oak/oak-${n}.jpg`);
+    return img.decode().then(() => img);
+  });
+  Promise.all(boards).then((imgs) => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const L = Math.round(W * (2048 / 310)); // a board's length at this width
+    for (let c = 0; c < COLS; c++) {
+      const x = c * W;
+      // boards end to end down the column, wrapping so the tile repeats seamlessly
+      let y = -Math.round(rand() * L);
+      while (y < S) {
+        const img = imgs[Math.floor(rand() * imgs.length)];
+        const len = Math.round(L * (0.55 + rand() * 0.45));
+        const srcY = Math.round(rand() * (2048 - (len / L) * 2048));
+        const srcH = Math.round((len / L) * 2048);
+        const flip = rand() < 0.5;
+        const tone = 0.9 + rand() * 0.18;
+        for (const yy of [y, y + S, y - S]) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, yy, W, len);
+          ctx.clip();
+          if (flip) {
+            ctx.translate(x + W, yy + len);
+            ctx.rotate(Math.PI);
+            ctx.drawImage(img, 0, srcY, 310, srcH, 0, 0, W, len);
+          } else {
+            ctx.drawImage(img, 0, srcY, 310, srcH, x, yy, W, len);
+          }
+          ctx.restore();
+          // each board its own slight tone
+          ctx.fillStyle = tone < 1 ? `rgba(60,40,20,${(1 - tone) * 0.9})` : `rgba(255,240,220,${(tone - 1) * 0.6})`;
+          ctx.fillRect(x, yy, W, len);
+          // the joint at the board's end
+          ctx.fillStyle = 'rgba(70,48,28,0.55)';
+          ctx.fillRect(x, yy, W, 2);
+        }
+        y += len;
+      }
+      // the long seam between columns, with a faint lit edge
+      ctx.fillStyle = 'rgba(70,48,28,0.5)';
+      ctx.fillRect(x, 0, 2, S);
+      ctx.fillStyle = 'rgba(255,245,230,0.18)';
+      ctx.fillRect(x + 2, 0, 1, S);
+    }
+    texture.needsUpdate = true;
+  });
   return texture;
 }
 
@@ -80,7 +113,9 @@ export function applyP7Overrides(root, spawnPosition) {
   if (groundMeshes.length > 0) {
     const woodMaterial = new THREE.MeshStandardMaterial({
       map: makeWoodFloorTexture(),
-      roughness: 0.7,
+      // the scene's warm light pushes oak toward pink; pull it back to honey
+      color: 0xcfe0c6,
+      roughness: 0.55,
       metalness: 0,
     });
     woodMaterial.name = 'p7-wood-floor';
