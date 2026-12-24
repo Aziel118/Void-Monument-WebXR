@@ -238,9 +238,15 @@ function applyLevelLighting({ light, bbox }, level) {
   // point light with distance falloff of its own instead - see
   // p2Effects.js) so that doesn't just stack on top of an already-bright
   // scene.
+  if (level?.backlight) {
+    // light from behind (the hub's opening view): the side facing you falls
+    // into shade, the edges catch the light
+    sun.position.fromArray(level.backlight);
+    sun.target.position.copy(bbox.center);
+  }
   const scale = level?.lightScale ?? 1;
   sun.intensity *= scale;
-  hemi.intensity = 0.35 * scale;
+  hemi.intensity = (level?.backlight ? 0.22 : 0.35) * scale;
   const cam = sun.shadow.camera;
   const extent = Math.max(bbox.radius * 1.2, 5);
   cam.left = -extent;
@@ -284,7 +290,7 @@ sceneManager.onLevelChange = (level, spawn, lighting) => {
   returnButton.hidden = level.isHub;
   arrive();
   if (!renderer.xr.isPresenting) {
-    const target = spawn.position.clone().addScaledVector(spawn.forward, 6);
+    const target = spawn.lookAt ?? spawn.position.clone().addScaledVector(spawn.forward, 6);
     fly.faceWorldPoint(target);
   }
   applyLevelLighting(lighting, level);

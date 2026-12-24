@@ -3,6 +3,7 @@ import { LEVELS } from './levelConfig.js';
 import { loadLevelRoot } from './modelLoader.js';
 import { registerRotator, clearRotators } from '../behaviors/rotateSelfY.js';
 import { createPortal, makeFeatherTexture } from '../world/portal.js';
+import { createHubGodlight, EYE as HUB_EYE } from '../world/hubEffects.js';
 import { createP6Changes } from '../world/p6Effects.js';
 import { applyEnvironment } from '../world/environment.js';
 import { applyP7Overrides, createBubbleField, setupTreeDissolve, createRain } from '../world/p7Effects.js';
@@ -451,6 +452,17 @@ export class SceneManager {
       } else {
         console.warn('[SceneManager] No p1..p7 crystal nodes found in hub scene, skipping rotation.');
       }
+    }
+
+    if (level.isHub) {
+      // the opening view: stand lower and nearer, looking up at the monument
+      // against the light behind it
+      const monumentCenter = new THREE.Vector3(-1, 11, 58);
+      const pos = new THREE.Vector3(HUB_EYE.x, HUB_EYE.y - 1.6, HUB_EYE.z);
+      spawn = { position: pos, forward: monumentCenter.clone().sub(pos).setY(0).normalize(), lookAt: new THREE.Vector3(-1, 12, 58) };
+      const godlight = createHubGodlight({ spawn: pos.clone().setY(pos.y + 1.6), monumentCenter, root, scene: this.scene });
+      this.content.add(godlight.object3D);
+      this._activeEffects.push(godlight);
     }
 
     this.playerRig.position.copy(spawn.position);
