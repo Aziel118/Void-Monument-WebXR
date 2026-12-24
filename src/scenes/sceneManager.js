@@ -198,7 +198,7 @@ function findReturnTrigger(levelId, root) {
 // recolour). P6's crystal is near black, so its halo is a dark smoke.
 const CRYSTAL_GLOW = {
   p1: { color: 0xf0487e }, // red crystal, pink-red
-  p2: { color: 0xf2762a }, // orange gem
+  p2: { color: 0xd9a032 }, // amber, between its brown and yellow
   p3: { color: 0x3d63e6 }, // deep blue
   p4: { color: 0xf03cc4 }, // magenta
   p5: { color: 0xa98be0 }, // lavender amethyst
@@ -447,8 +447,8 @@ export class SceneManager {
           o.material.color.setHex(0x1a3576);
           o.material.emissive.setHex(0x050f30);
         });
-        // P2's crystal: a clear orange gem, deep red-orange to bright orange
-        // along its length, glowing at its edges
+        // P2's crystal: a clear gem shading from brown through amber to
+        // yellow along its length, glowing at its edges
         crystals.filter((c) => /^p2(_\d+)?$/i.test(c.name)).forEach((crystal) => {
           crystal.traverse((o) => {
             if (!o.isMesh) return;
@@ -460,7 +460,7 @@ export class SceneManager {
             const m = o.material.clone();
             m.color.setHex(0xffffff);
             m.emissive.setHex(0x2a1a00);
-            // a clear orange gem: see-through, glossy, catching the sky
+            // a clear gem: see-through, glossy, catching the sky
             m.transparent = true;
             m.opacity = 0.84;
             m.roughness = 0.04;
@@ -476,20 +476,20 @@ export class SceneManager {
                 .replace('#include <map_fragment>', `#include <map_fragment>
                   {
                     // P2's sky: deep amber, gold at the horizon, pale sand below
-                    // an orange gem: deep red-orange at one end to bright orange
-                    vec3 c0 = vec3(0.80, 0.22, 0.02);
-                    vec3 c1 = vec3(1.00, 0.44, 0.04);
-                    vec3 c2 = vec3(1.00, 0.66, 0.22);
-                    float t = clamp(vAlong, 0.0, 1.0);
+                    // brown at one end, through amber, to clear yellow
+                    vec3 c0 = vec3(0.28, 0.11, 0.03);
+                    vec3 c1 = vec3(0.86, 0.50, 0.08);
+                    vec3 c2 = vec3(1.00, 0.86, 0.24);
+                    float t = smoothstep(0.2, 0.8, vAlong);
                     vec3 g = t < 0.5 ? mix(c2, c1, t * 2.0) : mix(c1, c0, (t - 0.5) * 2.0);
                     float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
                     diffuseColor.rgb = g * (0.3 + 1.2 * lum * lum);   // deeper inside, bright facets
                     p2Glow = g;
                   }`)
-                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition))); totalEmissiveRadiance += p2Glow * vec3(1.0, 0.6, 0.25) * (0.3 + 0.7 * rim * rim); }')
+                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition))); totalEmissiveRadiance += p2Glow * vec3(1.0, 0.75, 0.3) * (0.3 + 0.7 * rim * rim); }')
                 .replace('void main() {', 'void main() {\nvec3 p2Glow = vec3(0.0);');
             };
-            m.customProgramCacheKey = () => `p2-orange-${axis}`;
+            m.customProgramCacheKey = () => `p2-amber-${axis}`;
             o.material = m;
           });
         });
