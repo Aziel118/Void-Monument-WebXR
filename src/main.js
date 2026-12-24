@@ -1,3 +1,4 @@
+import { EYE as HUB_EYE, SUN_DIR as HUB_SUN_DIR } from './world/hubEffects.js';
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { setupControllers, updateTeleportVisuals } from './xr/controllers.js';
@@ -135,7 +136,7 @@ function updateGazeTarget(xrState) {
   }
 }
 
-const sceneManager = new SceneManager({ scene, playerRig });
+const sceneManager = new SceneManager({ scene, playerRig, renderer });
 const xrState = setupControllers({ renderer, scene, playerRig, sceneManager });
 // lets a level put something in the visitor's hand in the headset (P3's phone)
 sceneManager.getHandAnchor = () => (renderer.xr.isPresenting ? xrState.getHandAnchor() : null);
@@ -241,7 +242,7 @@ function applyLevelLighting({ light, bbox }, level) {
   if (level?.backlight) {
     // light from behind (the hub's opening view): the side facing you falls
     // into shade, the edges catch the light
-    sun.position.fromArray(level.backlight);
+    sun.position.copy(HUB_EYE).addScaledVector(HUB_SUN_DIR, 120);
     sun.target.position.copy(bbox.center);
   }
   const scale = level?.lightScale ?? 1;

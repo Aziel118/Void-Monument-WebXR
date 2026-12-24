@@ -207,8 +207,9 @@ const CRYSTAL_GLOW = {
 };
 
 export class SceneManager {
-  constructor({ scene, playerRig }) {
+  constructor({ scene, playerRig, renderer }) {
     this.scene = scene;
+    this.renderer = renderer;
     this.playerRig = playerRig;
     this.levels = LEVELS;
     this.current = null;
@@ -470,6 +471,7 @@ export class SceneManager {
 
     await applyEnvironment(this.scene, level);
     if (token !== this._loadToken) return;
+    this._activeEffects.forEach((e) => e.afterEnvironment?.(this.scene, this.renderer));
 
     this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds, crystalColours, crystalNodes);
     if (level.id === 'p6') {

@@ -18,7 +18,7 @@ export const LEVELS = [
     sky: { type: 'equirect', url: '/sky/hub.jpg' },
     isHub: true,
     // the sun sits behind the monument's top (see world/hubEffects.js)
-    backlight: [-0.5, 59.5, 143.4], // along the sky's (turned) sun
+    backlight: true, // from the light behind the monument (world/hubEffects.js)
   },
   {
     id: 'p1',
