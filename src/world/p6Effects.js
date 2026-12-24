@@ -27,6 +27,10 @@ const VOID_AT = new THREE.Vector3(26, 420, 0); // the white space, far out of si
 
 export function createP6Changes(root, spawn) {
   root.updateMatrixWorld(true);
+  // you arrive already inside the tunnel, a few steps in, on its axis
+  // (before, you stood just outside its mouth, where left and right still
+  // walked you sideways, which on a phone is the first thing people press)
+  if (spawn?.position) spawn.position.set(AXIS.x, AXIS.y - 1.6, START_Z + 3);
   const group = new THREE.Group();
   group.name = 'p6-changes';
   const disposables = [];
@@ -228,6 +232,11 @@ export function createP6Changes(root, spawn) {
       if (!camera) return;
       camera.getWorldPosition(head);
       if (stage === 'tunnel') {
+        // no way back out of the mouth: the only way on is toward the light
+        if (head.z < START_Z + 0.8 && Math.hypot(head.x - AXIS.x, head.y - AXIS.y) < 2.2) {
+          rig.position.z += START_Z + 0.8 - head.z;
+          head.z = START_Z + 0.8;
+        }
         if (head.z >= END_Z - 2.5 && inTunnel(head)) {
           // the light reached: the passage into white
           stage = 'toWhite';

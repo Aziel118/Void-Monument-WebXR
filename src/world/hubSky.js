@@ -113,19 +113,28 @@ const fragmentShader = /* glsl */ `
     gl_FragColor = vec4(toLinear(clamp(cloud, 0.0, 1.0)), cover * (B ? 0.85 : 1.0));
   }`;
 
-function renderInto(renderer, w, h, mode, sunDir, seed, mips) {
+// Phones and tablets get the same sky at half the resolution and with less
+// fine detail, so it is drawn in a fraction of the time.
+const SMALL = typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 && matchMedia?.('(pointer: coarse)').matches);
+
+// One picture to draw, set up but not yet drawn: it is drawn a strip at a
+// time by step(), a few strips per frame, so the island shows at once and
+// the sky comes in over the next second or two instead of holding up the
+// loading.
+function makeJob(w, h, mode, sunDir, seed, mips) {
   const rt = new THREE.WebGLRenderTarget(w, h, {
     depthBuffer: false,
-    generateMipmaps: mips,
-    minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
+    generateMipmaps: false,
+    minFilter: THREE.LinearFilter,
     anisotropy: 4,
   });
-  rt.texture.colorSpace = THREE.SRGBColorSpace;
-  if (mode !== 3) rt.texture.mapping = THREE.EquirectangularReflectionMapping;
+  rt.texture.colorSpace = mode === 1 || mode === 2 || mode === 4 ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  if (mode === 4) rt.texture.wrapS = THREE.RepeatWrapping;
+  if (mode !== 3 && mode !== 4) rt.texture.mapping = THREE.EquirectangularReflectionMapping;
   const mat = new THREE.ShaderMaterial({
     uniforms: { uSun: { value: sunDir.clone() }, uMode: { value: mode }, uSeed: { value: seed } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader,
+    fragmentShader: SMALL ? fragmentShader.replace('i < 9; i++', 'i < 6; i++') : fragmentShader,
     depthTest: false,
     depthWrite: false,
     blending: THREE.NoBlending,
@@ -134,42 +143,64 @@ function renderInto(renderer, w, h, mode, sunDir, seed, mips) {
   quad.frustumCulled = false;
   const sc = new THREE.Scene();
   sc.add(quad);
+  const stripH = 64;
+  return { rt, sc, cam: new THREE.Camera(), mat, quad, w, h, row: 0, stripH, mips, done: false };
+}
+
+function stepJob(renderer, job) {
   const prevTarget = renderer.getRenderTarget();
   const prevXr = renderer.xr.enabled;
   renderer.xr.enabled = false;
-  renderer.setRenderTarget(rt);
-  // in strips, so no single draw runs long enough to stall a headset's GPU
-  const cam = new THREE.Camera();
-  const strips = Math.max(1, Math.round(h / 128));
-  const sh = h / strips;
-  rt.scissorTest = true;
-  for (let i = 0; i < strips; i++) {
-    rt.scissor.set(0, Math.floor(i * sh), w, Math.ceil(sh));
-    renderer.setRenderTarget(rt);
-    renderer.render(sc, cam);
-  }
-  rt.scissorTest = false;
+  job.rt.scissorTest = true;
+  job.rt.scissor.set(0, job.row, job.w, Math.min(job.stripH, job.h - job.row));
+  renderer.setRenderTarget(job.rt);
+  renderer.render(job.sc, job.cam);
+  job.rt.scissorTest = false;
   renderer.setRenderTarget(prevTarget);
   renderer.xr.enabled = prevXr;
-  quad.geometry.dispose();
-  mat.dispose();
-  return rt;
+  job.row += job.stripH;
+  if (job.row >= job.h) {
+    job.done = true;
+    if (job.mips) {
+      // mipmaps once, at the end
+      job.rt.texture.generateMipmaps = true;
+      job.rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+      job.rt.texture.needsUpdate = true;
+      renderer.setRenderTarget(job.rt);
+      renderer.setRenderTarget(prevTarget);
+    }
+    job.quad.geometry.dispose();
+    job.mat.dispose();
+  }
 }
 
-// base: the sky, the light and the sea of cloud (also lights the monument);
-// a, b: two cloud layers that turn round the light at different speeds;
-// puffs: soft clouds that float near you
+// base: the sky and the light; a, b: two cloud layers that turn round the
+// light at different speeds; puffs: soft clouds that float near you.
+// step(renderer) draws a little more each call; ready once all are drawn.
 export function createVortexSky(renderer, sunDir) {
-  const base = renderInto(renderer, 4096, 2048, 0, sunDir, 0, true);
-  const a = renderInto(renderer, W, H, 1, sunDir, 0, false);
-  const b = renderInto(renderer, W, H, 2, sunDir, 7.3, false);
-  const puffs = [0, 1, 2, 3].map((i) => renderInto(renderer, 512, 512, 3, sunDir, 11.0 + i * 5.7, true));
-  const all = [base, a, b, ...puffs];
-  return {
-    texture: base.texture,
-    layerA: a.texture,
-    layerB: b.texture,
-    puffs: puffs.map((r) => r.texture),
-    dispose: () => all.forEach((r) => r.dispose()),
+  const k = SMALL ? 2 : 1;
+  const base = makeJob(4096 / k, 2048 / k, 0, sunDir, 0, false);
+  const a = makeJob(W / k, H / k, 1, sunDir, 0, false);
+  const b = makeJob(W / k, H / k, 2, sunDir, 7.3, false);
+  const puffs = [0, 1, 2, 3].map((i) => makeJob(512 / k, 512 / k, 3, sunDir, 11.0 + i * 5.7, true));
+  const jobs = [base, a, b, ...puffs];
+  const sky = {
+    texture: base.rt.texture,
+    layerA: a.rt.texture,
+    layerB: b.rt.texture,
+    puffs: puffs.map((j) => j.rt.texture),
+    ready: false,
+    // strips per call: fewer on a phone, to keep each frame short
+    step(r, strips = SMALL ? 1 : 3) {
+      for (let n = 0; n < strips; n++) {
+        const job = jobs.find((j) => !j.done);
+        if (!job) { sky.ready = true; return true; }
+        stepJob(r, job);
+      }
+      if (jobs.every((j) => j.done)) sky.ready = true;
+      return sky.ready;
+    },
+    dispose: () => jobs.forEach((j) => j.rt.dispose()),
   };
+  return sky;
 }

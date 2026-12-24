@@ -138,9 +138,12 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       uRotA: { value: new THREE.Matrix3() },
       uRotB: { value: new THREE.Matrix3() },
       uSun: { value: SUN_DIR.clone() },
+      uFade: { value: 0 },
     },
+    // drawn first among the see-through things; behind everything solid
+    transparent: true,
     depthWrite: false,
-    depthTest: false,
+    depthTest: true,
     side: THREE.BackSide,
     fog: false,
     vertexShader: /* glsl */ `
@@ -156,6 +159,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
       uniform mat3 uRotA;
       uniform mat3 uRotB;
       uniform vec3 uSun;
+      uniform float uFade;
       varying vec3 vDir;
       vec2 eq(vec3 d) {
         return vec2(atan(d.z, d.x) * 0.1591549 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5);
@@ -174,7 +178,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
         // the light through the opening, over the clouds
         float ang = acos(clamp(dot(d, normalize(uSun)), -1.0, 1.0));
         col.rgb += vec3(0.8, 0.86, 1.0) * exp(-ang * ang * 26.0) * 0.6;
-        gl_FragColor = vec4(col.rgb, 1.0);
+        gl_FragColor = vec4(col.rgb, uFade);
         #include <colorspace_fragment>
       }`,
   });
@@ -196,7 +200,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   const puffGroup = new THREE.Group();
   group.add(puffGroup);
   for (let i = 0; i < 34; i++) {
-    const front = i < 8;
+    const front = false; // none between you and the crystals: they washed them out
     const mat = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0, toneMapped: false });
     const sp = new THREE.Sprite(mat);
     const size = front ? 9 + Math.random() * 10 : 14 + Math.random() * 22;
@@ -297,6 +301,8 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   const p = new THREE.Vector3();
   const sc = new THREE.Vector3();
   let t = 0;
+  let skyRenderer = null;
+  let skyShown = 1; // 1: nothing to bring in
   const rotQ = new THREE.Quaternion();
   const rotM = new THREE.Matrix4();
   function placeFragments() {
@@ -318,17 +324,32 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
     afterEnvironment(sc, renderer) {
       if (!renderer) return;
       if (!skyCache) skyCache = createVortexSky(renderer, SUN_DIR);
+      skyRenderer = renderer;
+      // until the sky is drawn the original photo stays as the background;
+      // the drawn sky then fades in over it
       // shown on a dome round the eye, exactly as drawn (no tone mapping)
-      sc.background = null;
       // the monument keeps the light of the original sky photo (its own jade)
       domeMat.uniforms.uBase.value = skyCache.texture;
       domeMat.uniforms.uA.value = skyCache.layerA;
       domeMat.uniforms.uB.value = skyCache.layerB;
-      dome.visible = true;
-      puffs.forEach((p) => { p.mat.map = skyCache.puffs[p.tex]; p.mat.opacity = p.o; p.mat.needsUpdate = true; });
+      skyShown = skyCache.ready ? 0.999 : 0;
     },
     update(delta) {
       t += delta;
+      // the sky: drawn a little each frame, then faded in over the photo
+      if (skyCache && skyRenderer && skyShown < 1) {
+        if (!skyCache.ready) skyCache.step(skyRenderer);
+        else {
+          if (!dome.visible) {
+            dome.visible = true;
+            puffs.forEach((p) => { p.mat.map = skyCache.puffs[p.tex]; p.mat.needsUpdate = true; });
+          }
+          skyShown = Math.min(1, skyShown + delta / 1.5);
+          domeMat.uniforms.uFade.value = skyShown;
+          puffs.forEach((p) => { p.mat.opacity = p.o * skyShown; });
+          if (skyShown >= 1 && scene) scene.background = null;
+        }
+      }
       // the two cloud layers turn round the light; the nearer one faster
       rotQ.setFromAxisAngle(SUN_DIR, t * 0.010);
       domeMat.uniforms.uRotA.value.setFromMatrix4(rotM.makeRotationFromQuaternion(rotQ));
