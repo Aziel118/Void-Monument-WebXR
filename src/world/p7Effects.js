@@ -377,7 +377,7 @@ float treeNoise(vec3 p) {
     axis.set([sm.bx, sm.by, sm.bz], i * 3);
     seed[i] = Math.random();
     // mostly small, a few larger: a steep falloff
-    size[i] = 0.035 + Math.pow(Math.random(), 4) * 0.28;
+    size[i] = 0.06 + Math.pow(Math.random(), 4) * 0.42;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -391,7 +391,6 @@ float treeNoise(vec3 p) {
       uTime: uniforms.uTime,
       uTwist: { value: 0 },
       uColor: { value: BUD_GREEN.clone() },
-      uMap: { value: makeGlowTexture() },
       uScale: { value: 600 },
     },
     vertexShader: `
@@ -421,19 +420,44 @@ float treeNoise(vec3 p) {
           // an airy drift
           p += vec3(sin(uTime * (0.3 + seed * 0.3) + seed * 40.0), sin(uTime * (0.25 + seed * 0.2) + seed * 17.0), cos(uTime * (0.28 + seed * 0.3) + seed * 29.0)) * 0.6 * life;
         }
-        vAlpha = gone > 0.0 ? smoothstep(0.0, 0.08, life) * (0.55 + 0.45 * fract(seed * 7.3)) : 0.0;
+        vAlpha = gone > 0.0 ? smoothstep(0.0, 0.08, life) * (0.75 + 0.25 * fract(seed * 7.3)) : 0.0;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = max(1.2, size * uScale / -mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
+    // Each mote is a small lit bead, not a flat dot: a shaded sphere (light
+    // from above, a white glint, a glowing core) inside a soft halo, so it
+    // stands out in depth against the clouds instead of blending into them.
     fragmentShader: `
       uniform vec3 uColor;
-      uniform sampler2D uMap;
       varying float vAlpha;
       void main() {
         if (vAlpha <= 0.001) discard;
-        vec4 t = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(uColor * (0.8 + 0.25 * t.r), min(1.0, t.a * vAlpha * 1.15));
+        vec2 c = gl_PointCoord * 2.0 - 1.0;
+        c.y = -c.y;
+        float r = length(c);
+        if (r > 1.0) discard;
+        const float CORE = 0.6;
+        vec3 col;
+        float a;
+        if (r < CORE) {
+          vec2 q = c / CORE;
+          vec3 n = vec3(q, sqrt(max(0.0, 1.0 - dot(q, q))));
+          vec3 L = normalize(vec3(-0.45, 0.65, 0.6));
+          float diff = max(dot(n, L), 0.0);
+          float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 28.0);
+          float glow = pow(n.z, 1.5);
+          // a darker rim gives the bead an edge against bright sky
+          col = uColor * (0.42 + 0.55 * diff) + vec3(0.9, 1.0, 0.8) * 0.28 * pow(glow, 3.0) + uColor * 0.3 * glow + vec3(1.0) * spec * 0.9;
+          col *= mix(0.62, 1.0, smoothstep(0.0, 0.35, n.z));
+          a = vAlpha;
+        } else {
+          // the halo around it
+          float h = 1.0 - smoothstep(CORE, 1.0, r);
+          col = uColor * 1.15;
+          a = h * h * 0.7 * vAlpha;
+        }
+        gl_FragColor = vec4(min(col, vec3(1.0)), a);
       }`,
     transparent: true,
     depthWrite: false,
