@@ -439,15 +439,128 @@ export function createHandForest(root, spawnPos) {
       if (near[1] && Math.random() < 0.5) net.push([k, near[1].t.tip]);
     });
     strings(net, 0.03, netMat, 'p2-world-net');
+
+    // --- light and shadow: the cage presses down through its shadow ---
+    // Light from the sky above the sun falls through the net and the web
+    // between the fingertips; their shadow lies across the sand and the
+    // hands, the net's in broad soft bands, the web's in fine lines, and
+    // creeps slowly as the light shifts. The threads themselves stay thin and
+    // far apart, so the space keeps the air she asked for; only the shadow
+    // closes in.
+    buildShadow([...pairs.map((e) => [...e, 0.09]), ...net.map((e) => [...e, 0.45])]);
   }).catch((err) => console.warn('[P2] hand forest not loaded', err));
 
+  // the shadow picture: every thread projected down along the light onto the
+  // ground plane, drawn soft into one texture; the ground, the rocks and all
+  // the hands darken where it falls (a shader change on their materials)
+  const LIGHT = new THREE.Vector3(0, -1, 0.42).normalize(); // falling from the sun's side toward you
+  const AREA = { x0: -75, z0: -75, size: 150 };
+  const shadowUniforms = { uNetShadow: { value: null }, uShadowDrift: { value: new THREE.Vector2() }, uShadowOn: { value: 0 } };
+  function buildShadow(edges) {
+    const N = 2048;
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    const g = c.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, N, N);
+    const toPx = (p) => {
+      const k = (p.y - groundY) / -LIGHT.y;
+      const x = p.x + LIGHT.x * k;
+      const z = p.z + LIGHT.z * k;
+      return [((x - AREA.x0) / AREA.size) * N, ((z - AREA.z0) / AREA.size) * N];
+    };
+    g.lineCap = 'round';
+    edges.forEach(([a, b, w]) => {
+      const [ax, az] = toPx(a);
+      const [bx, bz] = toPx(b);
+      const px = (w / AREA.size) * N;
+      // a soft core with a wider faint edge
+      g.strokeStyle = 'rgba(255,255,255,0.35)';
+      g.lineWidth = px * 2.4;
+      g.beginPath(); g.moveTo(ax, az); g.lineTo(bx, bz); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.9)';
+      g.lineWidth = px;
+      g.beginPath(); g.moveTo(ax, az); g.lineTo(bx, bz); g.stroke();
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.anisotropy = 8;
+    disposables.push(tex);
+    shadowUniforms.uNetShadow.value = tex;
+    const mats = new Set();
+    root.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material)) mats.add(o.material); });
+    group.traverse((o) => { if (o.name === 'p2-forest-hands') mats.add(o.material); });
+    mats.forEach((m) => {
+      if (m.userData.netShadow || !m.isMeshStandardMaterial) return;
+      m.userData.netShadow = true;
+      const prev = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, r) => {
+        prev?.call(m, shader, r);
+        Object.assign(shader.uniforms, shadowUniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vNetWorld;')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            {
+              vec4 w = vec4(transformed, 1.0);
+              #ifdef USE_INSTANCING
+                w = instanceMatrix * w;
+              #endif
+              vNetWorld = (modelMatrix * w).xyz;
+            }`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', `#include <common>
+            varying vec3 vNetWorld;
+            uniform sampler2D uNetShadow;
+            uniform vec2 uShadowDrift;
+            uniform float uShadowOn;`)
+          .replace('#include <opaque_fragment>', `{
+              vec3 L = vec3(${LIGHT.x.toFixed(4)}, ${LIGHT.y.toFixed(4)}, ${LIGHT.z.toFixed(4)});
+              float k = (vNetWorld.y - ${groundY.toFixed(2)}) / -L.y;
+              vec2 gxz = vNetWorld.xz + L.xz * k + uShadowDrift;
+              vec2 uv = (gxz - vec2(${AREA.x0.toFixed(1)}, ${AREA.z0.toFixed(1)})) / ${AREA.size.toFixed(1)};
+              float sh = texture2D(uNetShadow, vec2(uv.x, 1.0 - uv.y)).r;
+              outgoingLight *= 1.0 - sh * 0.62 * uShadowOn;
+            }
+            #include <opaque_fragment>`);
+      };
+      m.customProgramCacheKey = () => `p2-net-shadow-${m.uuid}`;
+      m.needsUpdate = true;
+    });
+  }
+
+  // her answer to the air wall: "put it between the mountain and the
+  // person". An unseen ring round each of her rock peaks, a little out from
+  // its foot; everything else (the hands, the web) you can walk into.
+  const peaks = [];
+  root.traverse((o) => {
+    if (!o.isMesh || !/^p{6,}/.test(o.name)) return;
+    const b = new THREE.Box3().setFromObject(o);
+    const c = b.getCenter(new THREE.Vector3());
+    peaks.push({ x: c.x, z: c.z, r: Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2 + 0.7 });
+  });
+
+  let tShadow = 0;
   return {
     object3D: group,
-    update() {},
+    update(delta) {
+      tShadow += delta;
+      // the light shifts slowly; the shadow of the cage creeps over everything
+      shadowUniforms.uShadowDrift.value.set(Math.sin(tShadow * 0.045) * 2.2, Math.sin(tShadow * 0.031 + 1.3) * 1.6);
+      if (shadowUniforms.uNetShadow.value) shadowUniforms.uShadowOn.value = Math.min(1, shadowUniforms.uShadowOn.value + delta / 2);
+    },
     // on the ground, always (no flying up, no sinking through), and no
     // further than the net's rim
     resolveCollision(rig) {
       rig.position.y = spawnY;
+      peaks.forEach((pk) => {
+        const ex = rig.position.x - pk.x;
+        const ez = rig.position.z - pk.z;
+        const e = Math.hypot(ex, ez);
+        if (e >= pk.r) return;
+        if (e < 1e-6) { rig.position.z = pk.z + pk.r; return; }
+        rig.position.x = pk.x + (ex / e) * pk.r;
+        rig.position.z = pk.z + (ez / e) * pk.r;
+      });
       const dx = rig.position.x - centre.x;
       const dz = rig.position.z - centre.y;
       const d = Math.hypot(dx, dz);
