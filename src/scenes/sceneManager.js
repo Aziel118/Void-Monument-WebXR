@@ -333,7 +333,7 @@ export class SceneManager {
         };
       }
       if (level.id === 'p6') {
-        const p6 = createP6Changes(root, spawn);
+        const p6 = createP6Changes(root, spawn, () => this.getXrStick?.() ?? { x: 0, y: 0 });
         this.content.add(p6.object3D);
         this._activeEffects.push(p6);
       }

@@ -192,6 +192,22 @@ renderer.domElement.addEventListener('pointerleave', (event) => { if (event.poin
 const pointerRays = [];
 const rayPool = [];
 const controllerQuat = new THREE.Quaternion();
+// the headset's thumbsticks (the strongest push of either hand), for P6's
+// turning tunnel
+sceneManager.getXrStick = () => {
+  const session = renderer.xr.getSession?.();
+  const out = { x: 0, y: 0 };
+  if (!session) return out;
+  for (const src of session.inputSources) {
+    const a = src.gamepad?.axes;
+    if (!a || a.length < 2) continue;
+    const ax = a.length >= 4 ? a[2] : a[0];
+    const ay = a.length >= 4 ? a[3] : a[1];
+    if (Math.abs(ax) > Math.abs(out.x)) out.x = ax;
+    if (Math.abs(ay) > Math.abs(out.y)) out.y = ay;
+  }
+  return out;
+};
 sceneManager.getPointerRays = () => {
   pointerRays.length = 0;
   let n = 0;

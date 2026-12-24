@@ -300,6 +300,28 @@ export function createHandForest(root, spawnPos) {
   root.traverse((o) => { if (o.isMesh && HAND_NAME.test(o.name)) count.set(o.material, (count.get(o.material) || 0) + 1); });
   handMat = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? new THREE.MeshStandardMaterial({ color: 0xe8cfa8 });
 
+  // backlight (borrowed loosely from the render she showed: the light, not
+  // its picture): the hands and her rock peaks stand against the sun, a
+  // little darker on the side facing you, their edges catching its light.
+  // Their own copies of the material, so the sand is left as it is.
+  let sunPos = new THREE.Vector3(0, 7, -8);
+  root.traverse((o) => { if (o.name === SUN_NAME) sunPos = o.getWorldPosition(new THREE.Vector3()); });
+  const rimCopies = new Map();
+  const rimOf = (mat) => {
+    if (!rimCopies.has(mat)) {
+      const c = mat.clone();
+      c.userData = { rim: true };
+      rimCopies.set(mat, c);
+      disposables.push(c);
+    }
+    return rimCopies.get(mat);
+  };
+  root.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    if (HAND_NAME.test(o.name) || /^p{6,}/.test(o.name)) o.material = rimOf(o.material);
+  });
+  handMat = rimOf(handMat);
+
   const threadMat = new THREE.MeshStandardMaterial({ color: 0xf5f3ee, roughness: 0.1, metalness: 0.2 });
   const netMat = new THREE.MeshStandardMaterial({ color: 0xfff4e2, roughness: 0.2, metalness: 0.1, emissive: 0x5a4024, emissiveIntensity: 0.6 });
   const threadGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
@@ -455,7 +477,7 @@ export function createHandForest(root, spawnPos) {
   // the hands darken where it falls (a shader change on their materials)
   const LIGHT = new THREE.Vector3(0, -1, 0.42).normalize(); // falling from the sun's side toward you
   const AREA = { x0: -75, z0: -75, size: 150 };
-  const shadowUniforms = { uNetShadow: { value: null }, uShadowDrift: { value: new THREE.Vector2() }, uShadowOn: { value: 0 } };
+  const shadowUniforms = { uNetShadow: { value: null }, uShadowDrift: { value: new THREE.Vector2() }, uShadowOn: { value: 0 }, uSunPos: { value: sunPos } };
   function buildShadow(edges) {
     const N = 2048;
     const c = document.createElement('canvas');
@@ -512,7 +534,8 @@ export function createHandForest(root, spawnPos) {
             varying vec3 vNetWorld;
             uniform sampler2D uNetShadow;
             uniform vec2 uShadowDrift;
-            uniform float uShadowOn;`)
+            uniform float uShadowOn;
+            uniform vec3 uSunPos;`)
           .replace('#include <opaque_fragment>', `{
               vec3 L = vec3(${LIGHT.x.toFixed(4)}, ${LIGHT.y.toFixed(4)}, ${LIGHT.z.toFixed(4)});
               float k = (vNetWorld.y - ${groundY.toFixed(2)}) / -L.y;
@@ -520,10 +543,19 @@ export function createHandForest(root, spawnPos) {
               vec2 uv = (gxz - vec2(${AREA.x0.toFixed(1)}, ${AREA.z0.toFixed(1)})) / ${AREA.size.toFixed(1)};
               float sh = texture2D(uNetShadow, vec2(uv.x, 1.0 - uv.y)).r;
               outgoingLight *= 1.0 - sh * 0.62 * uShadowOn;
+              ${m.userData.rim ? `{
+                vec3 Vv = normalize(vViewPosition);
+                vec3 Lv = normalize((viewMatrix * vec4(normalize(uSunPos - vNetWorld), 0.0)).xyz);
+                float edge = pow(1.0 - clamp(abs(dot(normalize(normal), Vv)), 0.0, 1.0), 4.0);
+                float against = pow(max(dot(-Vv, Lv), 0.0), 2.0);   // you look toward the sun past it
+                outgoingLight *= 1.0 - 0.55 * against * (1.0 - edge);
+                outgoingLight *= vec3(1.0, 0.96, 0.80);                // a faint yellow light over them               // its near side falls into shade
+                outgoingLight += vec3(1.0, 0.86, 0.48) * edge * (0.1 + 2.4 * against) * (1.0 - sh * 0.5);   // and pale yellow at their edges
+              }` : ''}
             }
             #include <opaque_fragment>`);
       };
-      m.customProgramCacheKey = () => `p2-net-shadow-${m.uuid}`;
+      m.customProgramCacheKey = () => `p2-net-shadow-${m.userData.rim ? 'rim-' : ''}${m.uuid}`;
       m.needsUpdate = true;
     });
   }
@@ -538,6 +570,12 @@ export function createHandForest(root, spawnPos) {
     const c = b.getCenter(new THREE.Vector3());
     peaks.push({ x: c.x, z: c.z, r: Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2 + 0.7 });
   });
+
+  const vignette = document.createElement('div');
+  vignette.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;'
+    + 'background:radial-gradient(ellipse 75% 70% at 50% 45%, rgba(0,0,0,0) 50%, rgba(26,12,3,0.68) 100%);';
+  document.body.appendChild(vignette);
+  disposables.push({ dispose: () => vignette.remove() });
 
   let tShadow = 0;
   return {

@@ -25,7 +25,7 @@ const EXTRA_SEGMENTS = 3;
 const END_Z = 106 + EXTRA_SEGMENTS * SEG;
 const VOID_AT = new THREE.Vector3(26, 420, 0); // the white space, far out of sight
 
-export function createP6Changes(root, spawn) {
+export function createP6Changes(root, spawn, getStick = null) {
   root.updateMatrixWorld(true);
   // you arrive already inside the tunnel, a few steps in, on its axis
   // (before, you stood just outside its mouth, where left and right still
@@ -170,6 +170,8 @@ export function createP6Changes(root, spawn) {
 
   const DIM = new THREE.Color(0xb7b8b8);
   let roll = 0;
+  let lastDelta = 1 / 60;
+  const camOff = new THREE.Vector3();
   let lastRig = null;
   let stage = 'tunnel'; // tunnel -> toWhite -> white -> toMonument
   let stageT = 0;
@@ -200,6 +202,7 @@ export function createP6Changes(root, spawn) {
   return {
     object3D: group,
     update(delta, _raycaster, cam) {
+      lastDelta = Math.min(delta, 0.1);
       stageT += delta;
       if (!camera && cam) {
         camera = cam;
@@ -257,12 +260,27 @@ export function createP6Changes(root, spawn) {
             offset.copy(camera.position).applyAxisAngle(Z, roll);
             rig.position.x = AXIS.x - offset.x;
             rig.position.y = AXIS.y - offset.y;
-          } else if (Math.hypot(dx, dy) > 0.6) {
-            // in the headset: no turning of the world (it would make people
-            // sick), just the walls holding you in
-            const k = 0.6 / Math.hypot(dx, dy);
-            rig.position.x -= dx * (1 - k);
-            rig.position.y -= dy * (1 - k);
+          } else {
+            // in the headset the tunnel turns too, as on the screen, only
+            // more slowly: push the thumbstick left or right, or lean to a
+            // side, and the world turns round its axis at a steady, gentle
+            // pace (never in a jump, which is what makes people sick)
+            const st = getStick?.() ?? { x: 0 };
+            const stick = Math.abs(st.x) > 0.2 ? st.x : 0;
+            const side = dx * Math.cos(roll) + dy * Math.sin(roll);
+            const lean = Math.abs(side) > 0.25 ? Math.sign(side) * Math.min(1, (Math.abs(side) - 0.25) / 0.3) : 0;
+            const RATE = 0.55; // radians a second at full push
+            roll -= (stick + lean) * RATE * lastDelta;
+            rig.rotation.z = roll;
+            // the walls hold you: your head may move a little off the axis,
+            // no further
+            camOff.copy(camera.position).applyAxisAngle(Z, roll);
+            let ox = rig.position.x + camOff.x - AXIS.x;
+            let oy = rig.position.y + camOff.y - AXIS.y;
+            const o = Math.hypot(ox, oy);
+            if (o > 0.45) { ox *= 0.45 / o; oy *= 0.45 / o; }
+            rig.position.x = AXIS.x + ox - camOff.x;
+            rig.position.y = AXIS.y + oy - camOff.y;
           }
         }
         if (!inTunnel(head) && roll !== 0) {
