@@ -146,8 +146,9 @@ function interactAtCrosshair(point = screenCenter) {
   const hits = raycaster.intersectObjects(sceneManager.getSelectableObjects(), true);
   if (hits.length > 0) {
     const root = findPortalRoot(hits[0].object);
-    if (root) travelTo(root.userData.targetLevelId);
+    if (root) { travelTo(root.userData.targetLevelId); return; }
   }
+  sceneManager.trySelect(raycaster.ray);
 }
 
 const tapPoint = new THREE.Vector2();

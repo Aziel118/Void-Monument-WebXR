@@ -352,7 +352,7 @@ export class SceneManager {
           this._activeEffects.push(blood);
         }
         this._activeEffects.push(batchStillDuplicates(root));
-        const watched = createWatchedRoom(root, classified, spawn.position);
+        const watched = createWatchedRoom(root, classified, spawn.position, eyeballs?.object3D ?? null);
         if (watched) {
           this.content.add(watched.object3D);
           this._activeEffects.push(watched);
@@ -665,5 +665,11 @@ export class SceneManager {
 
   getSelectableObjects() {
     return this.portals.children;
+  }
+
+  // a click / tap / trigger that did not land on a portal: offer it to the
+  // level's own things (P1's eyes and cameras). True if something took it.
+  trySelect(ray) {
+    return this._activeEffects.some((e) => e.onSelect?.(ray) === true);
   }
 }

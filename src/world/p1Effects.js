@@ -267,8 +267,12 @@ export function replaceConeShardsWithEyeballs(root, classified) {
   }
 
   const dummy = new THREE.Object3D();
-  const eyes = onCone.map(({ obj, pos, radialDist, radius }) => {
-    obj.visible = false;
+  const eyes = onCone.map((c) => {
+    const { obj, pos, radialDist, radius } = c;
+    // her feedback: fewer bloodshot eyeballs. About 4 in 10 stay; the rest
+    // are her own shards again.
+    c.keep = Math.random() < 0.4;
+    obj.visible = !c.keep;
     const outward =
       radialDist > 1e-4
         ? new THREE.Vector3(pos.x - axisX, 0, pos.z - axisZ).normalize()
@@ -279,7 +283,8 @@ export function replaceConeShardsWithEyeballs(root, classified) {
     return {
       position,
       outward,
-      scale: eyeRadius,
+      scale: c.keep ? eyeRadius : 0,
+      boost: 1, // grows when clicked (see createWatchedRoom)
       currentQuaternion: quaternionFor(position, outward),
       phaseX: Math.random() * Math.PI * 2,
       phaseY: Math.random() * Math.PI * 2,
@@ -356,7 +361,7 @@ export function replaceConeShardsWithEyeballs(root, classified) {
 
       dummy.position.copy(position);
       dummy.quaternion.copy(eye.currentQuaternion);
-      dummy.scale.setScalar(scale);
+      dummy.scale.setScalar(scale * eye.boost);
       dummy.updateMatrix();
       instanced.setMatrixAt(i, dummy.matrix);
     });
@@ -364,6 +369,7 @@ export function replaceConeShardsWithEyeballs(root, classified) {
   }
 
   applyFrame(0, 0, null);
+  instanced.userData.eyes = eyes;
 
   let t = 0;
   const viewer = new THREE.Vector3();
@@ -934,7 +940,7 @@ function closestOnSegment(p, a, b, out) {
   return out.copy(a).addScaledVector(ab, t);
 }
 
-export function createWatchedRoom(root, classified, spawn) {
+export function createWatchedRoom(root, classified, spawn, eyeField = null) {
   root.updateMatrixWorld(true);
   const group = new THREE.Group();
   group.name = 'p1-watched';
@@ -968,17 +974,20 @@ export function createWatchedRoom(root, classified, spawn) {
   { const pos = eyeGeo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setZ(i, -Math.pow(pos.getX(i) * 2, 2) * 0.05); eyeGeo.computeVertexNormals(); }
   disposables.push(eyeGeo);
   const watchers = [];
-  for (let tries = 0; watchers.length < 70 && tries < 2000; tries++) {
+  // her feedback: more of these narrow eyes, large and small, in every corner
+  for (let tries = 0; watchers.length < 150 && tries < 4000; tries++) {
     const a = rand(0, Math.PI * 2);
-    const r = rand(3.5, 15);
+    const r = Math.sqrt(rand(0, 1)) * 21 + 2.5;
     const x = coneCentre.x + Math.cos(a) * r;
     const z = coneCentre.z + Math.sin(a) * r;
-    if (!inRoom(x, z)) continue;
     if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
     const mesh = new THREE.Mesh(eyeGeo, paperEyes[watchers.length % paperEyes.length]);
-    const size = rand(0.3, 0.75);
-    mesh.position.set(x, floorY + rand(1.0, 6.5), z);
-    mesh.scale.setScalar(size);
+    const roll = Math.random();
+    const size = roll < 0.65 ? rand(0.22, 0.7) : roll < 0.92 ? rand(0.8, 1.6) : rand(2.0, 3.4);
+    // the big ones higher up in the mist, small ones anywhere, some low down
+    const y = size > 1.8 ? rand(3.5, 7) : Math.random() < 0.2 ? rand(0.3, 1.2) : rand(1.0, 6.8);
+    mesh.position.set(x, floorY + y, z);
+    mesh.scale.set(size, size * 0.85, size); // a little narrower
     group.add(mesh);
     watchers.push({ mesh, size, base: mesh.position.y, phase: rand(0, 6), ease: rand(1.5, 3.5), tilt: rand(-0.25, 0.25) });
   }
@@ -1003,7 +1012,7 @@ export function createWatchedRoom(root, classified, spawn) {
     for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * k);
   };
   disposables.push(vesselMat);
-  const coneEyes = (classified?.onCone ?? []).map((c) => c.pos);
+  const coneEyes = (classified?.onCone ?? []).filter((c) => c.keep !== false).map((c) => c.pos);
   const vessels = [];
   const addVessel = (a, b, thick = 0.022) => {
     if (!a || !b) return;
@@ -1024,10 +1033,10 @@ export function createWatchedRoom(root, classified, spawn) {
     const to = sortedWatchers[(i * 7) % sortedWatchers.length]?.mesh.position;
     addVessel(from, to, rand(0.03, 0.042));
   }
-  watchers.forEach((w, i) => {
+  watchers.slice(0, 70).forEach((w, i, near70) => {
     let best = null;
     let bestD = Infinity;
-    watchers.forEach((o, j) => {
+    near70.forEach((o, j) => {
       if (j <= i) return;
       const d = o.mesh.position.distanceTo(w.mesh.position);
       if (d < bestD && d > 1.2) { bestD = d; best = o; }
@@ -1095,7 +1104,7 @@ export function createWatchedRoom(root, classified, spawn) {
     led.position.set(0.07, 0.06, 0.235);
     head.add(body, hood, lens, led);
     group.add(pole, head);
-    trackers.push({ obj: head, led, speed: rand(0.8, 1.6) });
+    trackers.push({ kind: 'cam', obj: head, led, lens, speed: rand(0.8, 1.6), on: true, wake: 0, alarm: 0 });
   };
   const placeWebcam = (x, z) => {
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.04, 24), camBodyMat);
@@ -1109,7 +1118,7 @@ export function createWatchedRoom(root, classified, spawn) {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.014, 8, 40), camBodyMat);
     head.add(ball, rim);
     group.add(stand, neck, head);
-    trackers.push({ obj: head, speed: rand(1.5, 2.5) });
+    trackers.push({ kind: 'eye', obj: head, ball, speed: rand(1.5, 2.5) });
   };
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + rand(-0.2, 0.2);
@@ -1118,7 +1127,7 @@ export function createWatchedRoom(root, classified, spawn) {
     const z = coneCentre.z + Math.sin(a) * r;
     if (inRoom(x, z)) placeCamera(x, z, rand(2.2, 3.6));
   }
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 5; i++) {
     const a = rand(0, Math.PI * 2);
     const r = rand(2.5, 8);
     const x = coneCentre.x + Math.cos(a) * r;
@@ -1187,7 +1196,7 @@ export function createWatchedRoom(root, classified, spawn) {
     if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 1.8) continue;
     const top = new THREE.Vector3(x, floorY + 20, z);
     const endY = floorY + rand(1.6, 4.2);
-    const tip = Math.random() < 0.5 ? new THREE.Mesh(cupGeo, cupMat) : new THREE.Mesh(tipEyeGeo, tipEyeMat);
+    const tip = Math.random() < 0.75 ? new THREE.Mesh(cupGeo, cupMat) : new THREE.Mesh(tipEyeGeo, tipEyeMat);
     group.add(tip);
     const bubbles = Array.from({ length: 4 }, () => {
       const b = new THREE.Mesh(bubbleGeo, bubbleMat);
@@ -1244,8 +1253,154 @@ export function createWatchedRoom(root, classified, spawn) {
   let still = 0;
   let hazeLevel = 0;
 
+  // --- drifting veils of mist among the eyes, so some are only half seen ---
+  const veilTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 14; i++) {
+      const x = 64 + (Math.random() - 0.5) * 50;
+      const y = 64 + (Math.random() - 0.5) * 30;
+      const r = 18 + Math.random() * 30;
+      const grad = g.createRadialGradient(x, y, 0, x, y, r);
+      grad.addColorStop(0, 'rgba(255,255,255,0.32)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  })();
+  disposables.push(veilTex);
+  const veils = [];
+  for (let i = 0; i < 46; i++) {
+    const mat = new THREE.SpriteMaterial({ map: veilTex, color: 0x9aa0a8, transparent: true, opacity: rand(0.35, 0.7), depthWrite: false, fog: true });
+    const sp = new THREE.Sprite(mat);
+    const w = rand(2.5, 7);
+    sp.scale.set(w, w * rand(0.45, 0.7), 1);
+    const a = rand(0, Math.PI * 2);
+    const r = Math.sqrt(rand(0, 1)) * 20 + 2;
+    veils.push({ sp, a, r, y: floorY + rand(0.6, 6), w: rand(-0.02, 0.02), bob: rand(0, 6) });
+    group.add(sp);
+    disposables.push(mat);
+  }
+
+  // --- clicking an eye: it swells, and then for a moment there is nothing
+  //     around you but eyes ---
+  const WALL = 2.3;
+  const wall = new THREE.Group();
+  wall.visible = false;
+  const wallBackMat = new THREE.MeshBasicMaterial({ color: 0x2a2c30, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
+  const wallBack = new THREE.Mesh(new THREE.SphereGeometry(WALL + 0.3, 24, 16), wallBackMat);
+  wallBack.renderOrder = 1000;
+  wall.add(wallBack);
+  disposables.push(wallBackMat, wallBack.geometry);
+  const wallMats = paperEyes.map((m) => {
+    const mm = m.clone();
+    mm.transparent = true;
+    mm.opacity = 0;
+    mm.depthTest = false;
+    mm.depthWrite = false;
+    mm.fog = false;
+    mm.side = THREE.DoubleSide;
+    disposables.push(mm);
+    return mm;
+  });
+  const wallEyes = [];
+  {
+    const N = 330;
+    const per = Math.ceil(N / wallMats.length);
+    wallMats.forEach((mat, k) => {
+      const inst = new THREE.InstancedMesh(eyeGeo, mat, per);
+      inst.renderOrder = 1001;
+      inst.frustumCulled = false;
+      wall.add(inst);
+      for (let j = 0; j < per; j++) {
+        const i = k * per + j;
+        // spread evenly over a sphere round the head
+        const yv = 1 - ((i + 0.5) / (per * wallMats.length)) * 2;
+        const rr = Math.sqrt(1 - yv * yv);
+        const th = i * 2.39996;
+        const dir = new THREE.Vector3(Math.cos(th) * rr, yv, Math.sin(th) * rr);
+        wallEyes.push({ inst, j, dir, size: rand(0.26, 0.72), blink: rand(2.5, 6), phase: rand(0, 6), roll: rand(-0.3, 0.3) });
+      }
+    });
+  }
+  group.add(wall);
+  let stare = null; // { t, target, base } while a clicked eye takes over
+  const wallM = new THREE.Matrix4();
+  const wallQ = new THREE.Quaternion();
+  const wallS = new THREE.Vector3();
+  const wallP = new THREE.Vector3();
+  const updateWall = (dt) => {
+    if (!stare) return;
+    stare.t = stare.hold ?? stare.t + dt;
+    const T = stare.t;
+    // 0-0.8 s the eye swells; 0.8-1.6 the eyes close in; hold; 5.6-6.8 they go
+    const swell = T < 0.8 ? T / 0.8 : T < 5.6 ? 1 : Math.max(0, 1 - (T - 5.6) / 1.2);
+    stare.setBoost(1 + 1.8 * swell * swell);
+    const fade = T < 0.8 ? 0 : T < 1.6 ? (T - 0.8) / 0.8 : T < 5.6 ? 1 : Math.max(0, 1 - (T - 5.6) / 1.0);
+    wall.visible = fade > 0;
+    wallBackMat.opacity = fade * 0.92;
+    wallMats.forEach((m) => { m.opacity = fade; });
+    if (wall.visible) {
+      wall.position.copy(eyePos);
+      wallEyes.forEach((e) => {
+        wallP.copy(e.dir).multiplyScalar(WALL * (1.12 - 0.12 * fade));
+        lookObj.position.copy(wallP);
+        lookObj.updateMatrixWorld();
+        lookObj.lookAt(0, 0, 0);
+        lookObj.rotateZ(e.roll);
+        const open = 1 - Math.pow(Math.max(0, Math.sin(T * (6.28 / e.blink) + e.phase)), 40); // a blink now and then
+        wallS.set(e.size, e.size * 0.85 * Math.max(0.05, open), e.size);
+        wallM.compose(wallP, lookObj.quaternion, wallS);
+        e.inst.setMatrixAt(e.j, wallM);
+      });
+      wall.children.forEach((c) => { if (c.isInstancedMesh) c.instanceMatrix.needsUpdate = true; });
+    }
+    if (T > 6.8) { stare.setBoost(1); stare = null; wall.visible = false; }
+  };
+
+  // what can be clicked: the eyeballs (on the cone, on the webcams, at the
+  // tube ends) and the box cameras
+  const clickRay = new THREE.Raycaster();
+  clickRay.far = 40;
+  const MESH_RAYCAST = THREE.Mesh.prototype.raycast;
+  const INST_RAYCAST = THREE.InstancedMesh.prototype.raycast;
+  const pick = (ray) => {
+    clickRay.ray.copy(ray);
+    const hits = [];
+    const test = (mesh, fn, info) => {
+      const before = hits.length;
+      mesh.updateMatrixWorld();
+      fn.call(mesh, clickRay, hits);
+      for (let i = before; i < hits.length; i++) hits[i].info = info;
+    };
+    trackers.forEach((c) => {
+      if (c.kind === 'eye') test(c.ball, MESH_RAYCAST, { kind: 'eye', obj: c.obj });
+      else c.obj.children.forEach((m) => test(m, MESH_RAYCAST, { kind: 'cam', cam: c }));
+    });
+    tubes.forEach((tb) => { if (tb.tip.geometry === tipEyeGeo) test(tb.tip, MESH_RAYCAST, { kind: 'eye', obj: tb.tip }); });
+    if (eyeField) test(eyeField, INST_RAYCAST, { kind: 'field' });
+    hits.sort((a, b) => a.distance - b.distance);
+    return hits[0] ?? null;
+  };
+  const switchCamera = (c) => {
+    c.on = !c.on;
+    if (c.on) {
+      c.wake = 1.2; // snaps back to you, quickly
+    } else {
+      // the others notice: their lights flicker fast and they turn to you
+      trackers.forEach((o) => { if (o.kind === 'cam' && o !== c && o.on) o.alarm = 1.8; });
+    }
+    c.lens.material = c.on ? lensMat : lensOffMat;
+  };
+  const lensOffMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.6, metalness: 0.1 });
+  disposables.push(lensOffMat);
+
   // --- breathing mist ---
-  const BASE_FOG = 0.05;
+  const BASE_FOG = 0.072; // her feedback: the mist can be stronger, half hiding the eyes
 
   const eyePos = new THREE.Vector3();
   const near = new THREE.Vector3();
@@ -1259,6 +1414,26 @@ export function createWatchedRoom(root, classified, spawn) {
 
   return {
     object3D: group,
+    // testing: hold the eye-wall sequence at a given second
+    debugHold(v) { if (stare) stare.hold = v; },
+    // a click / tap / trigger: true if it landed on something here
+    onSelect(ray) {
+      const hit = pick(ray);
+      if (!hit) return false;
+      const info = hit.info;
+      if (info.kind === 'cam') { switchCamera(info.cam); return true; }
+      if (stare) return true;
+      if (info.kind === 'field') {
+        const e = eyeField.userData.eyes?.[hit.instanceId];
+        if (!e || !e.scale) return false;
+        stare = { t: 0, setBoost: (k) => { e.boost = k; } };
+      } else {
+        const o = info.obj;
+        const base = o.scale.x;
+        stare = { t: 0, setBoost: (k) => o.scale.setScalar(base * k) };
+      }
+      return true;
+    },
     // the soft limit: past it you slide along an unseen circle
     resolveCollision(playerRig) {
       // judge by the head, not the rig: in the headset you can also walk
@@ -1298,7 +1473,7 @@ export function createWatchedRoom(root, classified, spawn) {
       // heavy, uneven breath: the mist closes in, eases, closes in again
       if (scene.fog?.isFogExp2) {
         const breath = Math.pow(Math.sin(t * (Math.PI * 2 / 6.5)) * 0.5 + 0.5, 2);
-        scene.fog.density = BASE_FOG + breath * 0.028;
+        scene.fog.density = BASE_FOG + breath * 0.034;
       }
 
       watchers.forEach((w) => {
@@ -1311,15 +1486,32 @@ export function createWatchedRoom(root, classified, spawn) {
         w.mesh.quaternion.slerp(lookObj.quaternion, 1 - Math.exp(-w.ease * delta));
       });
 
+      veils.forEach((v) => {
+        const a = v.a + t * v.w;
+        v.sp.position.set(coneCentre.x + Math.cos(a) * v.r, v.y + Math.sin(t * 0.15 + v.bob) * 0.3, coneCentre.z + Math.sin(a) * v.r);
+      });
+      updateWall(delta);
+
       trackers.forEach((c) => {
+        if (c.kind === 'cam' && !c.on) {
+          // switched off: the light goes out and it sags, looking at the floor
+          c.led.visible = false;
+          lookObj.position.set(0, 0, 0);
+          lookObj.rotation.set(0.9, c.speed * 2, 0);
+          c.obj.quaternion.slerp(lookObj.quaternion, 1 - Math.exp(-1.2 * delta));
+          return;
+        }
+        c.wake = Math.max(0, (c.wake ?? 0) - delta);
+        c.alarm = Math.max(0, (c.alarm ?? 0) - delta);
         lookM.lookAt(eyePos, c.obj.getWorldPosition(_tmp), UP);
         q.setFromRotationMatrix(lookM);
         if (c.obj.parent) {
           inv.extractRotation(c.obj.parent.matrixWorld);
           q.premultiply(new THREE.Quaternion().setFromRotationMatrix(inv).invert());
         }
-        c.obj.quaternion.slerp(q, 1 - Math.exp(-c.speed * delta));
-        if (c.led) c.led.visible = Math.sin(t * 3 + c.speed * 5) > -0.2;
+        const urgency = c.wake > 0 || c.alarm > 0 ? 6 : 1;
+        c.obj.quaternion.slerp(q, 1 - Math.exp(-c.speed * urgency * delta));
+        if (c.led) c.led.visible = c.alarm > 0 ? Math.sin(t * 40) > 0 : Math.sin(t * 3 + c.speed * 5) > -0.2;
       });
 
       // the web: pushed aside where you walk into it; stretched too far, it snaps

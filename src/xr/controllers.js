@@ -37,6 +37,7 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
     controllers,
   };
 
+  const selectRay = new THREE.Ray();
   function onSelectStart(event) {
     state.activeController = event.target;
   }
@@ -45,8 +46,13 @@ export function setupControllers({ renderer, scene, playerRig, sceneManager }) {
     const controller = event.target;
     if (state.activeController !== controller) return;
 
+    tempMatrix.identity().extractRotation(controller.matrixWorld);
+    selectRay.origin.setFromMatrixPosition(controller.matrixWorld);
+    selectRay.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
     if (state.hitType === 'portal' && state.hitPortalRoot) {
       sceneManager.goTo(state.hitPortalRoot.userData.targetLevelId);
+    } else if (sceneManager.trySelect?.(selectRay)) {
+      // the trigger went to something in the level (P1's eyes, its cameras)
     } else if (state.hitType === 'floor') {
       playerRig.position.x = state.hitPoint.x;
       playerRig.position.z = state.hitPoint.z;
