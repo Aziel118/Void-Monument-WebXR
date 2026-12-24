@@ -269,10 +269,10 @@ export function replaceConeShardsWithEyeballs(root, classified) {
   const dummy = new THREE.Object3D();
   const eyes = onCone.map((c) => {
     const { obj, pos, radialDist, radius } = c;
-    // her feedback: fewer bloodshot eyeballs. About 4 in 10 stay; the rest
-    // are her own shards again.
-    c.keep = Math.random() < 0.4;
-    obj.visible = !c.keep;
+    // every shard on the cone is an eyeball (her choice after the feedback:
+    // the realistic eyes only here, narrow paper eyes everywhere else)
+    c.keep = true;
+    obj.visible = false;
     const outward =
       radialDist > 1e-4
         ? new THREE.Vector3(pos.x - axisX, 0, pos.z - axisZ).normalize()
@@ -1086,8 +1086,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
   const camBodyMat = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.6, metalness: 0.3 });
   const lensMat = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.05, metalness: 0.2 });
   const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const eyeBallMat = eyeballMaterial();
-  disposables.push(camBodyMat, lensMat, ledMat, eyeBallMat);
+  disposables.push(camBodyMat, lensMat, ledMat);
   const trackers = [];
   const placeCamera = (x, z, h) => {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, h, 8), camBodyMat);
@@ -1113,9 +1112,11 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
     neck.position.set(x, floorY + 0.27, z);
     const head = new THREE.Group();
     head.position.set(x, floorY + 0.72, z);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 32, 20), eyeBallMat);
-    ball.rotation.y = -Math.PI / 2; // texture's iris sits on +X; turn it to face +Z
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.014, 8, 40), camBodyMat);
+    // a narrow paper eye in the webcam's ring, not an eyeball
+    const ball = new THREE.Mesh(eyeGeo, paperEyes[trackers.length % paperEyes.length]);
+    ball.scale.setScalar(0.42);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 40), camBodyMat);
+    rim.scale.y = 0.55;
     head.add(ball, rim);
     group.add(stand, neck, head);
     trackers.push({ kind: 'eye', obj: head, ball, speed: rand(1.5, 2.5) });
@@ -1127,7 +1128,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
     const z = coneCentre.z + Math.sin(a) * r;
     if (inRoom(x, z)) placeCamera(x, z, rand(2.2, 3.6));
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 9; i++) {
     const a = rand(0, Math.PI * 2);
     const r = rand(2.5, 8);
     const x = coneCentre.x + Math.cos(a) * r;
@@ -1183,9 +1184,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
   const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xf2f7fb, transparent: true, opacity: 0.7 });
   const bubbleGeo = new THREE.SphereGeometry(0.018, 8, 6);
   const cupGeo = new THREE.CylinderGeometry(0.06, 0.13, 0.14, 20, 1, true);
-  const tipEyeGeo = new THREE.SphereGeometry(0.075, 24, 16);
-  const tipEyeMat = eyeballMaterial();
-  disposables.push(tubeMat, cupMat, bubbleMat, bubbleGeo, cupGeo, tipEyeGeo, tipEyeMat);
+  disposables.push(tubeMat, cupMat, bubbleMat, bubbleGeo, cupGeo);
   const tubes = [];
   for (let tries = 0; tubes.length < 12 && tries < 400; tries++) {
     const a = rand(0, Math.PI * 2);
@@ -1196,7 +1195,8 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
     if (spawn && Math.hypot(x - spawn.x, z - spawn.z) < 1.8) continue;
     const top = new THREE.Vector3(x, floorY + 20, z);
     const endY = floorY + rand(1.6, 4.2);
-    const tip = Math.random() < 0.75 ? new THREE.Mesh(cupGeo, cupMat) : new THREE.Mesh(tipEyeGeo, tipEyeMat);
+    const tip = Math.random() < 0.5 ? new THREE.Mesh(cupGeo, cupMat) : new THREE.Mesh(eyeGeo, paperEyes[tubes.length % paperEyes.length]);
+    if (tip.geometry === eyeGeo) tip.scale.setScalar(0.3);
     group.add(tip);
     const bubbles = Array.from({ length: 4 }, () => {
       const b = new THREE.Mesh(bubbleGeo, bubbleMat);
@@ -1230,7 +1230,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
       const dir = tb.curve.getTangent(1);
       tb.tip.position.copy(end).addScaledVector(dir, 0.06);
       if (tb.tip.geometry === cupGeo) tb.tip.quaternion.setFromUnitVectors(_tmp.set(0, -1, 0), dir);
-      else { lookObj.position.copy(tb.tip.position); lookObj.updateMatrixWorld(); lookObj.lookAt(eyePos); lookObj.rotateY(-Math.PI / 2); tb.tip.quaternion.copy(lookObj.quaternion); }
+      else { lookObj.position.copy(tb.tip.position); lookObj.updateMatrixWorld(); lookObj.lookAt(eyePos); tb.tip.quaternion.copy(lookObj.quaternion); }
       tb.bubbles.forEach((bb) => {
         bb.s = (bb.s + delta * 0.09) % 1;
         bb.mesh.position.copy(tb.curve.getPoint(bb.s));
@@ -1381,7 +1381,7 @@ export function createWatchedRoom(root, classified, spawn, eyeField = null) {
       if (c.kind === 'eye') test(c.ball, MESH_RAYCAST, { kind: 'eye', obj: c.obj });
       else c.obj.children.forEach((m) => test(m, MESH_RAYCAST, { kind: 'cam', cam: c }));
     });
-    tubes.forEach((tb) => { if (tb.tip.geometry === tipEyeGeo) test(tb.tip, MESH_RAYCAST, { kind: 'eye', obj: tb.tip }); });
+    tubes.forEach((tb) => { if (tb.tip.geometry === eyeGeo) test(tb.tip, MESH_RAYCAST, { kind: 'eye', obj: tb.tip }); });
     if (eyeField) test(eyeField, INST_RAYCAST, { kind: 'field' });
     hits.sort((a, b) => a.distance - b.distance);
     return hits[0] ?? null;
