@@ -82,6 +82,32 @@ function makeShaftMaterial(color) {
   });
 }
 
+// Jade lets light through: the monument glows from within where the light
+// behind it comes through toward you, most at its thin edges, a little
+// everywhere. (A cheap stand-in for real light through stone, so it costs
+// almost nothing in the headset.)
+const JADE_GLOW = new THREE.Color(0.62, 0.86, 0.84);
+function makeTranslucent(mat) {
+  if (mat.userData.translucent) return;
+  mat.userData.translucent = true;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSunDir = { value: SUN_DIR };
+    shader.uniforms.uJade = { value: JADE_GLOW };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nuniform vec3 uJade;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+          vec3 Vv = normalize(vViewPosition);            // toward the eye
+          float through = pow(max(dot(-Vv, Lv), 0.0), 3.0); // looking toward the light
+          float thin = 1.0 - abs(dot(normalize(normal), Vv)); // edges are thinner
+          totalEmissiveRadiance += uJade * (0.04 + through * (0.12 + 0.5 * thin * thin * thin));
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'hub-jade-translucent';
+  mat.needsUpdate = true;
+}
+
 export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
   const group = new THREE.Group();
   group.name = 'hub-godlight';
@@ -97,6 +123,7 @@ export function createHubGodlight({ spawn, monumentCenter, root, scene }) {
     if (touched.has(o.material)) return;
     touched.add(o.material);
     o.material.envMapIntensity = 1.0; // its own jade, as it was
+    makeTranslucent(o.material);
   });
 
   // --- the sky dome (its pictures come in afterEnvironment) ---
