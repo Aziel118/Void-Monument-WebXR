@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { assetUrl } from '../assetUrl.js';
+import { makeFeatherTexture } from './portal.js';
 
 const HAND_NAME = /^Genesis8Male/;
 const SUN_NAME = '太阳';
@@ -208,6 +209,24 @@ export function createSunAtmosphere(sunWorldPos) {
   sunLight.position.copy(sunWorldPos);
   group.add(sunLight);
 
+  // the sun itself: a white-hot core inside a gold halo inside a wide warm
+  // glow, every layer feathered to nothing, so it reads as a sun low in a
+  // hazy sky (not a ball): it is still the way back, tapped as before
+  const feather = makeFeatherTexture();
+  const sunLayer = (color, size, opacity) => {
+    const m = new THREE.SpriteMaterial({ map: feather, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const sp = new THREE.Sprite(m);
+    sp.scale.setScalar(size);
+    sp.position.copy(sunWorldPos);
+    sp.raycast = () => {};
+    group.add(sp);
+    return sp;
+  };
+  const sunGlow = sunLayer(0xff8a30, 38, 0.32);
+  const sunHalo = sunLayer(0xffc168, 12, 0.7);
+  const sunCore = sunLayer(0xfff8ea, 3.4, 1.0);
+  const sunCore2 = sunLayer(0xffffff, 1.6, 1.0);
+
   const MOTE_COUNT = 260;
   const positions = new Float32Array(MOTE_COUNT * 3);
   const speeds = new Float32Array(MOTE_COUNT);
@@ -307,6 +326,8 @@ export function createSunAtmosphere(sunWorldPos) {
       posAttr.needsUpdate = true;
 
       shafts.forEach(({ mesh }) => { mesh.material.uniforms.uTime.value = t; });
+      sunHalo.material.opacity = 0.62 + Math.sin(t * 0.5) * 0.08;
+      sunGlow.scale.setScalar(38 + Math.sin(t * 0.21) * 2);
     },
   };
 }
@@ -373,11 +394,19 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     for (let i = 0; i < pts.length; i += 2) r = Math.max(r, Math.hypot(pts[i] - cx, pts[i + 1] - cz));
     colliders.push({ x: cx, z: cz, r: Math.min(r, 0.9) + 0.3 });
   };
+  const capsules = []; // each hand as a line from its lowest to its highest point, with a thickness
   root.traverse((o) => {
     if (!o.isMesh || !HAND_NAME.test(o.name)) return;
     o.updateMatrixWorld();
     const pos = o.geometry.attributes.position;
     addCollider(pos.count, (i, out) => out.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+    let lo = null, hi = null;
+    for (let i = 0; i < pos.count; i += 7) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (!lo || v.y < lo.y) lo = v.clone();
+      if (!hi || v.y > hi.y) hi = v.clone();
+    }
+    if (lo && hi) capsules.push({ a: lo, b: hi, r: 0.35 });
   });
   const rimCopies = new Map();
   const rimOf = (mat) => {
@@ -485,6 +514,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
         addCollider(pos.count, (i, out) => out.fromBufferAttribute(pos, i).applyMatrix4(mm));
         const tip = shape.tip.clone().applyMatrix4(m);
         tips.push({ tip, r: h.r });
+        capsules.push({ a: new THREE.Vector3(h.p.x, groundY - h.sink * h.s, h.p.y), b: tip.clone(), r: 0.3 * h.s });
       });
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
@@ -676,6 +706,45 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     const r = Math.min(NET - 0.5, Math.hypot(x - centre.x, z - centre.y));
     return groundY + Math.sqrt(NET * NET - r * r) * 0.62;
   };
+  // shortest distance between two segments (for the string-against-hand test)
+  const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _r = new THREE.Vector3(), _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3();
+  function segDist(p1, q1, p2, q2) {
+    _d1.subVectors(q1, p1); _d2.subVectors(q2, p2); _r.subVectors(p1, p2);
+    const a = _d1.dot(_d1), e = _d2.dot(_d2), f = _d2.dot(_r);
+    let sN, tN;
+    const c = _d1.dot(_r), b = _d1.dot(_d2), den = a * e - b * b;
+    sN = den > 1e-9 ? THREE.MathUtils.clamp((b * f - c * e) / den, 0, 1) : 0;
+    tN = (b * sN + f) / e;
+    if (tN < 0) { tN = 0; sN = THREE.MathUtils.clamp(-c / a, 0, 1); } else if (tN > 1) { tN = 1; sN = THREE.MathUtils.clamp((b - c) / a, 0, 1); }
+    _c1.copy(p1).addScaledVector(_d1, sN); _c2.copy(p2).addScaledVector(_d2, tN);
+    return _c1.distanceTo(_c2);
+  }
+  // how far a string from end to top would cut into the nearest hand (0: clear)
+  function cut(end, top) {
+    let worst = 0;
+    for (const c of capsules) {
+      const d = segDist(end, top, c.a, c.b);
+      if (d < c.r + 0.08) worst = Math.max(worst, c.r + 0.08 - d);
+    }
+    return worst;
+  }
+  const pTops = [null, null, null];
+  const pLast = [new THREE.Vector3(1e9, 0, 0), new THREE.Vector3(1e9, 0, 0), new THREE.Vector3(1e9, 0, 0)];
+  const cand = new THREE.Vector3();
+  function pickTop(i, end) {
+    let best = null, bestCut = Infinity;
+    for (const rad of [0, 1.2, 2.5, 4, 6, 9]) {
+      for (let k = 0; k < (rad ? 14 : 1); k++) {
+        const a = (k / 14) * Math.PI * 2 + i * 0.7;
+        cand.set(end.x + Math.cos(a) * rad + (i - 1) * 0.5, 0, end.z + Math.sin(a) * rad);
+        cand.y = netHeightAt(cand.x, cand.z);
+        const c = cut(end, cand);
+        if (c < bestCut) { bestCut = c; best = cand.clone(); }
+        if (c === 0) return best;
+      }
+    }
+    return best;
+  }
   function updatePuppet(camera, t) {
     if (!camera) return;
     camera.getWorldPosition(pHead);
@@ -688,9 +757,13 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     for (let i = 0; i < 3; i++) {
       if (i >= n) { pDummy.scale.set(0, 0, 0); pDummy.updateMatrix(); puppet.setMatrixAt(i, pDummy.matrix); continue; }
       const end = pEnds[i];
-      // each line goes up to the net, leaning a little, swaying very slightly
-      pTop.set(end.x + Math.sin(t * 0.3 + i) * 0.4 + (i - 1) * 0.6, 0, end.z + Math.cos(t * 0.25 + i * 2) * 0.4);
-      pTop.y = netHeightAt(pTop.x, pTop.z);
+      // each line goes up to a point on the net from which it clears every
+      // hand; looked for again when you move, or if a hand gets in the way
+      if (!pTops[i] || pLast[i].distanceTo(end) > 0.25 || cut(end, pTops[i]) > 0) {
+        pTops[i] = pickTop(i, end);
+        pLast[i].copy(end);
+      }
+      pTop.copy(pTops[i]);
       const dir = pTop.clone().sub(end);
       const len = dir.length();
       pDummy.position.copy(end).addScaledVector(dir, 0.5);

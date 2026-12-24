@@ -525,6 +525,19 @@ export class SceneManager {
     this._activeEffects.forEach((e) => e.afterEnvironment?.(this.scene, this.renderer));
 
     this._buildPortals(level, spawn, crystalPositions, returnPortalOverride, crystalBounds, crystalColours, crystalNodes);
+    if (level.id === 'p2') {
+      // the sun is drawn as a sun now (p2Effects.js); its old prop and the
+      // marker ball go, the way back stays: a tap anywhere on the sun's
+      // bright core (a larger unseen target than the ball was)
+      root.getObjectByName('太阳')?.traverse((o) => { if (o.isMesh) o.visible = false; });
+      this.portals.children.forEach((p) => {
+        if (p.userData.targetLevelId !== 'hub') return;
+        p.traverse((o) => { if (o !== p) { o.visible = false; if (o.isSprite) o.raycast = () => {}; } });
+        const hit = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 8), new THREE.MeshBasicMaterial());
+        hit.visible = false;
+        p.add(hit);
+      });
+    }
     if (level.id === 'p6') {
       // P6 has no ball to click: the way out is walking into the light
       this.portals.children.forEach((p) => { p.visible = false; p.userData.targetLevelId = null; });
