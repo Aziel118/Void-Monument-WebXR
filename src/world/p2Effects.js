@@ -118,11 +118,7 @@ export function createFingerThreads(root) {
   });
 
   const geometry = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xf5f3ee,
-    roughness: 0.1,
-    metalness: 0.2,
-  });
+  const material = fishingLineMaterial();
   const instanced = new THREE.InstancedMesh(geometry, material, edges.length);
   instanced.name = 'p2-finger-threads';
 
@@ -143,6 +139,40 @@ export function createFingerThreads(root) {
   instanced.instanceMatrix.needsUpdate = true;
 
   return instanced;
+}
+
+// Clear fishing line: nearly see-through, picking up the sky, and catching
+// the sun in small bright glints along its length as you move.
+const FISHING_SUN = new THREE.Vector3(0, 7, -8);
+export function fishingLineMaterial(strength = 1) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xe9f2f4, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.38, depthWrite: false, envMapIntensity: 1.6 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uLineSun = { value: FISHING_SUN };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLineW;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          vec4 w = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            w = instanceMatrix * w;
+          #endif
+          vLineW = (modelMatrix * w).xyz;
+        }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLineW;\nuniform vec3 uLineSun;')
+      .replace('#include <opaque_fragment>', `{
+          vec3 N = normalize(normal);
+          vec3 V = normalize(vViewPosition);
+          vec3 L = normalize((viewMatrix * vec4(normalize(uLineSun - vLineW), 0.0)).xyz);
+          float glint = pow(max(dot(reflect(-L, N), V), 0.0), 24.0);
+          float sheen = pow(1.0 - abs(dot(N, V)), 2.0);
+          outgoingLight += vec3(1.0, 0.95, 0.84) * (glint * 2.2 + sheen * 0.25) * ${strength.toFixed(2)};
+          diffuseColor.a = clamp(diffuseColor.a + glint * 0.6 + sheen * 0.25, 0.0, 1.0);
+        }
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'p2-fishing-line';
+  return m;
 }
 
 let moteTexture = null;
@@ -202,70 +232,64 @@ export function createSunAtmosphere(sunWorldPos) {
   const motes = new THREE.Points(geometry, material);
   group.add(motes);
 
-  // A handful of long, soft, additive-blended shafts fixed to the sun's
-  // position and aimed roughly toward where the hands are, each at a
-  // slightly different angle - not a single beam, a loose fan of them, the
-  // way light breaks up through uneven haze/dust rather than one clean ray.
-  const shaftTexture = (() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    // feathered all round: no edge anywhere, top, bottom or sides
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, 'rgba(255,230,180,0)');
-    g.addColorStop(0.12, 'rgba(255,230,180,0.4)');
-    g.addColorStop(0.45, 'rgba(255,210,150,0.2)');
-    g.addColorStop(0.8, 'rgba(255,200,130,0.05)');
-    g.addColorStop(1, 'rgba(255,200,130,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 256);
-    const gx = ctx.createLinearGradient(0, 0, 64, 0);
-    for (let k = 0; k <= 16; k++) {
-      const u = k / 16;
-      const a = Math.exp(-Math.pow((u - 0.5) / 0.2, 2) * 1.6);
-      gx.addColorStop(u, `rgba(0,0,0,${a.toFixed(3)})`);
-    }
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = gx;
-    ctx.fillRect(0, 0, 64, 256);
-    return new THREE.CanvasTexture(canvas);
-  })();
-
+  // Light coming out of the sun: soft rays spreading from it in every
+  // direction, most of them down and out over the hands. Each is a long open
+  // cone whose sides fade with the angle you see them at (no edge, from any
+  // side), brightest at the sun and fading to nothing along its length and
+  // before it reaches the sand.
+  const rayMat = (strength, seed) => new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { uStrength: { value: strength }, uTime: { value: 0 }, uSeed: { value: seed } },
+    vertexShader: /* glsl */ `
+      varying float vAlong;
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        vAlong = uv.y;                    // 1 at the tip (the sun), 0 at the far end
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uStrength;
+      uniform float uTime;
+      uniform float uSeed;
+      varying float vAlong;
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        float facing = abs(dot(normalize(vN), normalize(cameraPosition - vW)));
+        float side = pow(facing, 2.5);                          // feathered sides
+        float len = pow(vAlong, 1.6) * smoothstep(1.0, 0.92, vAlong); // from the sun outward, soft at the sun too
+        float ground = smoothstep(0.8, 3.0, vW.y);              // gone before the sand
+        float breathe = 0.85 + 0.15 * sin(uTime * 0.35 + uSeed);
+        float a = side * len * ground * uStrength * breathe;
+        gl_FragColor = vec4(vec3(1.0, 0.86, 0.6) * a, a);
+      }`,
+  });
   const shafts = [];
-  const SHAFT_COUNT = 5;
+  const SHAFT_COUNT = 13;
   for (let i = 0; i < SHAFT_COUNT; i++) {
-    const shaftMat = new THREE.MeshBasicMaterial({
-      map: shaftTexture,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    // seen edge-on a flat shaft becomes a hard line, and where it meets the
-    // sand it leaves one: it fades in both places
-    shaftMat.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vShaftW;\nvarying vec3 vShaftN;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvShaftW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvShaftN = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vShaftW;\nvarying vec3 vShaftN;')
-        .replace('#include <opaque_fragment>', `{
-            float facing = abs(dot(normalize(cameraPosition - vShaftW), vShaftN));
-            diffuseColor.a *= smoothstep(0.08, 0.6, facing) * smoothstep(0.7, 3.2, vShaftW.y);
-            outgoingLight *= smoothstep(0.08, 0.6, facing) * smoothstep(0.7, 3.2, vShaftW.y);
-          }
-          #include <opaque_fragment>`);
-    };
-    shaftMat.customProgramCacheKey = () => 'p2-shaft-soft';
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 20), shaftMat);
-    plane.position.copy(sunWorldPos);
-    plane.position.y -= 8;
-    const baseAngle = (i / SHAFT_COUNT) * Math.PI * 2;
-    plane.rotation.z = baseAngle * 0.15;
-    plane.rotation.y = baseAngle;
-    group.add(plane);
-    shafts.push({ mesh: plane, baseAngle });
+    // around the sun, mostly downward and outward
+    const az = (i / SHAFT_COUNT) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+    const down = -0.15 - Math.random() * 0.75;
+    const dir = new THREE.Vector3(Math.cos(az), down, Math.sin(az) * 0.9 + 0.35).normalize();
+    const len = 16 + Math.random() * 16;
+    const radius = 1.4 + Math.random() * 3.2;
+    const geo = new THREE.ConeGeometry(radius, len, 28, 1, true);
+    const mat = rayMat(0.35 + Math.random() * 0.3, Math.random() * 10);
+    const cone = new THREE.Mesh(geo, mat);
+    // the cone's tip (+y) at the sun, opening along dir
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+    cone.position.copy(sunWorldPos).addScaledVector(dir, len / 2);
+    cone.frustumCulled = false;
+    cone.raycast = () => {};
+    group.add(cone);
+    shafts.push({ mesh: cone, baseQ: cone.quaternion.clone(), dir, len, i });
   }
 
   let t = 0;
@@ -282,10 +306,7 @@ export function createSunAtmosphere(sunWorldPos) {
       }
       posAttr.needsUpdate = true;
 
-      shafts.forEach(({ mesh, baseAngle }, i) => {
-        mesh.rotation.y = baseAngle + Math.sin(t * 0.08 + i) * 0.05;
-        mesh.material.opacity = 0.55 + Math.sin(t * 0.3 + i * 1.3) * 0.2;
-      });
+      shafts.forEach(({ mesh }) => { mesh.material.uniforms.uTime.value = t; });
     },
   };
 }
@@ -327,6 +348,37 @@ export function createHandForest(root, spawnPos) {
   // Their own copies of the material, so the sand is left as it is.
   let sunPos = new THREE.Vector3(0, 7, -8);
   root.traverse((o) => { if (o.name === SUN_NAME) sunPos = o.getWorldPosition(new THREE.Vector3()); });
+  FISHING_SUN.copy(sunPos);
+
+  // --- no walking into a hand (no seeing inside one) ---
+  // Each hand, at the height of your eyes, is a small circle you are kept
+  // out of: the middle of its cross-section there and its reach, plus a
+  // little room. Hands that pass over your head or end below your eyes
+  // don't stop you.
+  const EYE_Y = spawnY + 1.6;
+  const colliders = [];
+  const v = new THREE.Vector3();
+  const addCollider = (count, getPoint) => {
+    let sx = 0, sz = 0, n = 0;
+    const pts = [];
+    for (let i = 0; i < count; i += 3) {
+      getPoint(i, v);
+      if (Math.abs(v.y - EYE_Y) > 0.45) continue;
+      sx += v.x; sz += v.z; n++;
+      pts.push(v.x, v.z);
+    }
+    if (n < 4) return;
+    const cx = sx / n, cz = sz / n;
+    let r = 0;
+    for (let i = 0; i < pts.length; i += 2) r = Math.max(r, Math.hypot(pts[i] - cx, pts[i + 1] - cz));
+    colliders.push({ x: cx, z: cz, r: Math.min(r, 0.9) + 0.3 });
+  };
+  root.traverse((o) => {
+    if (!o.isMesh || !HAND_NAME.test(o.name)) return;
+    o.updateMatrixWorld();
+    const pos = o.geometry.attributes.position;
+    addCollider(pos.count, (i, out) => out.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+  });
   const rimCopies = new Map();
   const rimOf = (mat) => {
     if (!rimCopies.has(mat)) {
@@ -343,8 +395,8 @@ export function createHandForest(root, spawnPos) {
   });
   handMat = rimOf(handMat);
 
-  const threadMat = new THREE.MeshStandardMaterial({ color: 0xf5f3ee, roughness: 0.1, metalness: 0.2 });
-  const netMat = new THREE.MeshStandardMaterial({ color: 0xfff4e2, roughness: 0.2, metalness: 0.1, emissive: 0x5a4024, emissiveIntensity: 0.6 });
+  const threadMat = fishingLineMaterial();
+  const netMat = fishingLineMaterial(1.4);
   const threadGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
   disposables.push(threadMat, netMat, threadGeo);
 
@@ -408,6 +460,7 @@ export function createHandForest(root, spawnPos) {
       if (Math.hypot(x - spawnPos.x, z - spawnPos.z) < 2.6) continue;
       const p = new THREE.Vector2(x, z);
       if (taken.some((q) => q.distanceTo(p) < 1.8)) continue;
+      if (peaks.some((pk) => Math.hypot(x - pk.x, z - pk.z) < pk.r + 1.2)) continue;
       if (placed.some((q) => q.p.distanceTo(p) < 2.3)) continue;
       const shape = shapes[placed.length % shapes.length];
       const s = r > 26 ? rand(1.2, 2.2) : rand(0.8, 1.45);
@@ -427,6 +480,9 @@ export function createHandForest(root, spawnPos) {
         q.setFromEuler(new THREE.Euler(h.tilt.x, h.yaw, h.tilt.z, 'YXZ'));
         m.compose(new THREE.Vector3(h.p.x, groundY - h.sink * h.s, h.p.y), q, new THREE.Vector3(h.s, h.s, h.s));
         inst.setMatrixAt(k++, m);
+        const pos = shape.g.attributes.position;
+        const mm = m.clone();
+        addCollider(pos.count, (i, out) => out.fromBufferAttribute(pos, i).applyMatrix4(mm));
         const tip = shape.tip.clone().applyMatrix4(m);
         tips.push({ tip, r: h.r });
       });
@@ -481,7 +537,7 @@ export function createHandForest(root, spawnPos) {
       if (near[0]) net.push([k, near[0].t.tip]);
       if (near[1] && Math.random() < 0.5) net.push([k, near[1].t.tip]);
     });
-    strings(net, 0.03, netMat, 'p2-world-net');
+    strings(net, 0.016, netMat, 'p2-world-net');
 
     // --- light and shadow: the cage presses down through its shadow ---
     // Light from the sky above the sun falls through the net and the web
@@ -611,6 +667,15 @@ export function createHandForest(root, spawnPos) {
     // further than the net's rim
     resolveCollision(rig) {
       rig.position.y = spawnY;
+      for (const c of colliders) {
+        const ex = rig.position.x - c.x;
+        const ez = rig.position.z - c.z;
+        const e = Math.hypot(ex, ez);
+        if (e >= c.r) continue;
+        if (e < 1e-6) { rig.position.x = c.x + c.r; continue; }
+        rig.position.x = c.x + (ex / e) * c.r;
+        rig.position.z = c.z + (ez / e) * c.r;
+      }
       peaks.forEach((pk) => {
         const ex = rig.position.x - pk.x;
         const ez = rig.position.z - pk.z;
