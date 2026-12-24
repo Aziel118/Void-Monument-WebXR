@@ -2,6 +2,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { assetUrl } from '../assetUrl.js';
 import MODEL_PARTS from './modelParts.json';
+// Lighter versions of the heaviest models (fewer points, smaller textures),
+// kept with the site itself under /models-lite/ rather than in a release.
+// Where a model has one, it is used instead of the full one.
+import MODEL_PARTS_LITE from './modelPartsLite.json';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sceneCache = new Map();
@@ -17,7 +21,9 @@ const USE_PARTS = !import.meta.env.DEV;
 
 async function loadFromParts(glbPath, onProgress) {
   const name = glbPath.split('/').at(-1);
-  const parts = MODEL_PARTS[name];
+  const lite = MODEL_PARTS_LITE[name];
+  const parts = lite ?? MODEL_PARTS[name];
+  const folder = lite ? '/models-lite/' : '/models/';
   if (!parts) throw new Error(`Missing model manifest entry for ${name}`);
 
   const abort = new AbortController();
@@ -25,7 +31,7 @@ async function loadFromParts(glbPath, onProgress) {
   // answered, the total is known and progress can be reported as a share.
   const sizes = new Array(parts.length).fill(null);
   const readers = parts.map((part, i) =>
-    fetch(assetUrl('/models/' + part), { signal: abort.signal })
+    fetch(assetUrl(folder + part), { signal: abort.signal })
       .then((res) => {
         if (!res.ok || !res.body) throw new Error(`${part}: HTTP ${res.status}`);
         sizes[i] = Number(res.headers.get('content-length')) || 0;
