@@ -14,7 +14,7 @@ import { makeFeatherTexture } from './portal.js';
 //  - inside the tunnel, left/right turn you round the tunnel's axis
 //    (clockwise / anticlockwise) instead of stepping out of it; outside it
 //    the controls are as usual;
-//  - walking into the light: a short white passage, then an endless,
+//  - walking into the light: the view fades to white, then an endless,
 //    empty white space on a glossy white floor, nothing in it. Walk on and
 //    you come out at the monument.
 
@@ -119,31 +119,13 @@ export function createP6Changes(root, spawn) {
   group.add(endLight);
 
   // --- the white space ---
-  // First a short passage of white panels (the same kind as the tunnel's,
-  // lacquered white), then a wide square platform of glossy white whose
-  // edges dissolve into the white all round: no visible boundary anywhere,
-  // nothing in it. Soft white, not glaring.
+  // As P6 described it: all white, nothing in it, a glossy white platform
+  // (the same lacquer as the tunnel, in white) with no boundary: its edges
+  // dissolve into the white. Opens softly so eyes adjust from the dark.
   const SOFT_WHITE = new THREE.Color(0xe2e1dd);
   const voidGroup = new THREE.Group();
   voidGroup.visible = false;
-  const whiteLacquer = new THREE.MeshStandardMaterial({ color: 0xf4f3f0, roughness: 0.12, metalness: 0.1, envMapIntensity: 0 });
-  disposables.push(whiteLacquer);
-  const PASSAGE = 14;
-  const passage = new THREE.InstancedMesh(panelGeo, whiteLacquer, 150);
-  for (let i = 0; i < passage.count; i++) {
-    const a = rand(0, Math.PI * 2);
-    const r = rand(1.5, 2.4);
-    const z = VOID_AT.z + rand(0, PASSAGE);
-    e.set(rand(-0.05, 0.05), rand(-0.05, 0.05), a - Math.PI / 2);
-    q.setFromEuler(e);
-    // thinning out toward the platform: the passage opens rather than ends
-    const thin = (z - VOID_AT.z) / PASSAGE;
-    const sc = Math.random() < thin * 0.8 ? 0.0001 : 1;
-    m.compose(new THREE.Vector3(VOID_AT.x + Math.cos(a) * r, VOID_AT.y + 1.6 + Math.sin(a) * r, z), q, new THREE.Vector3(rand(0.8, 1.6) * sc, 1, rand(1.2, 3) * sc));
-    passage.setMatrixAt(i, m);
-  }
-  passage.instanceMatrix.needsUpdate = true;
-  passage.computeBoundingSphere();
+  const PASSAGE = 0;
   // the platform: square, its edges fading into the white
   const edge = document.createElement('canvas');
   edge.width = edge.height = 256;
@@ -164,31 +146,16 @@ export function createP6Changes(root, spawn) {
   }
   const edgeTex = new THREE.CanvasTexture(edge);
   const floorMat = new THREE.MeshStandardMaterial({ color: 0xfcfbf9, roughness: 0.14, metalness: 0.05, envMapIntensity: 0, transparent: true, alphaMap: edgeTex, depthWrite: false });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(VOID_AT.x, VOID_AT.y, VOID_AT.z + PASSAGE + 40);
+  floor.position.set(VOID_AT.x, VOID_AT.y, VOID_AT.z);
   floor.name = 'p6-white-floor';
-  // under the passage, the same white
-  const passFloor = new THREE.Mesh(new THREE.PlaneGeometry(6, PASSAGE + 6), floorMat);
-  passFloor.rotation.x = -Math.PI / 2;
-  passFloor.position.set(VOID_AT.x, VOID_AT.y, VOID_AT.z + PASSAGE / 2);
   // a soft glint on the glossy floor that travels with you
   const glint = new THREE.PointLight(0xffffff, 10, 14, 1.4);
   const voidLight = new THREE.HemisphereLight(0xffffff, 0xeeeeee, 1.4);
-  voidGroup.add(passage, floor, passFloor, glint, voidLight);
+  voidGroup.add(floor, glint, voidLight);
   group.add(voidGroup);
-  disposables.push(floor.geometry, passFloor.geometry, floorMat, edgeTex);
-
-  // --- no visible edge outside the tunnel either: the dark lacquered floor
-  //     runs on into the night far past sight, with an unseen limit ---
-  const groundY = -5.9;
-  const outerFloor = new THREE.Mesh(new THREE.CircleGeometry(320, 96), black ?? new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.28, metalness: 0.58 }));
-  outerFloor.rotation.x = -Math.PI / 2;
-  outerFloor.position.set(AXIS.x, groundY - 0.03, (START_Z + END_Z) / 2);
-  group.add(outerFloor);
-  disposables.push(outerFloor.geometry);
-  const LIMIT = 70;
-  const LIMIT_C = new THREE.Vector2(AXIS.x, (START_Z + END_Z) / 2);
+  disposables.push(floor.geometry, floorMat, edgeTex);
 
   // --- a white veil in front of the eyes for the passage (works in the headset too) ---
   const veilMat = new THREE.MeshBasicMaterial({ color: 0xe8e7e3, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false });
@@ -285,14 +252,6 @@ export function createP6Changes(root, spawn) {
             const k = 0.6 / Math.hypot(dx, dy);
             rig.position.x -= dx * (1 - k);
             rig.position.y -= dy * (1 - k);
-          }
-        } else {
-          const ox = rig.position.x - LIMIT_C.x;
-          const oz = rig.position.z - LIMIT_C.y;
-          const od = Math.hypot(ox, oz);
-          if (od > LIMIT) {
-            rig.position.x = LIMIT_C.x + (ox / od) * LIMIT;
-            rig.position.z = LIMIT_C.y + (oz / od) * LIMIT;
           }
         }
         if (!inTunnel(head) && roll !== 0) {
