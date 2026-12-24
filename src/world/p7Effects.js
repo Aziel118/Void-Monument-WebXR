@@ -273,8 +273,7 @@ export function createBubbleField(volumeMeshes, groundY) {
 //  - the particles form a large, visible cloud around the tree that winds
 //    and drifts like the original animation, but much finer: sizes vary,
 //    most of them small;
-//  - 新绿, "the first tender green of buds after spring rain", is the colour
-//    of the particles and of the edge where the branches come apart.
+//  - the particles glow green; the broken branch ends themselves do not glow.
 // Let go and it all slowly gathers back into the tree.
 // Particles move entirely in the shader (no per-frame loop over them).
 const BUD_GREEN = new THREE.Color(0xb4e86a);
@@ -352,8 +351,6 @@ float treeNoise(vec3 p) {
   float grain = treeNoise(vTreeWorld * 0.9) * 0.07 + treeNoise(vTreeWorld * 4.0) * 0.025;
   float edge = uCut - (vTip + grain);
   if (edge < 0.0) discard;`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += uBud * (1.0 - smoothstep(0.0, 0.03, edge)) * step(uCut, 1.0) * 1.2;`)
       .replace('#include <opaque_fragment>', `
   // going misty: the sky's colour seeps in and the tree thins to see-through
   outgoingLight = mix(outgoingLight, uMist * 0.8, uVeil * 0.3);
