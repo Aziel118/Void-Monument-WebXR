@@ -345,7 +345,7 @@ export function createSunAtmosphere(sunWorldPos) {
 // same thread closing over the whole world from the horizon, held at its
 // rim by the outer hands. You stay on the ground. The net's rim is as far
 // as you can go.
-const PHONE_AT = new THREE.Vector3(-1.6, 3.4, -2.5);
+const PHONE_AT = new THREE.Vector3(-1.5, 1.6, 2.0); // to your left, at the height of your hand, clear of her hands
 
 export function createHandForest(root, spawnPos, getHands = () => []) {
   const group = new THREE.Group();
@@ -572,78 +572,65 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     });
     strings(net, 0.016, netMat, 'p2-world-net');
 
-    // --- the telephone from her drawing: in it a large hand reaches down
-    //     from above, lines hang from its fingers, the puppet in the middle
-    //     and an old dial telephone on the left, each on its line. ("I drew
-    //     a telephone crossed out: speech controlled, not allowed to say
-    //     what we really felt.") Here: a dial telephone hanging on one line
-    //     from the net, to the left ahead of you as you arrive (you are the
-    //     puppet, on your own lines), bound shut with a cross of black cord.
+    // --- the telephone, as in her drawing: a push-button desk telephone,
+    //     its receiver on top and its coiled cord down one side, standing in
+    //     the air to the puppet's left at the height of its hand, and a line
+    //     from the puppet's hand to it. You are the puppet: the line runs
+    //     from your left hand to the telephone wherever you go. ---
     {
       const phone = new THREE.Group();
       phone.name = 'p2-telephone';
-      const black = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.3, metalness: 0.1 });
-      const face = new THREE.MeshStandardMaterial({ color: 0xe9dfcc, roughness: 0.6 });
-      disposables.push(black, face);
-      // the body: a low box, narrower at the top, its front sloping back
-      const bodyGeo = new THREE.BoxGeometry(0.56, 0.26, 0.5, 1, 1, 1);
-      { const p = bodyGeo.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * 0.82); p.setZ(i, p.getZ(i) * 0.7 - 0.04); } bodyGeo.computeVertexNormals(); }
+      const black = new THREE.MeshStandardMaterial({ color: 0x17140f, roughness: 0.32, metalness: 0.1 });
+      const key = new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 0.55 });
+      disposables.push(black, key);
+      // the body, its front (with the keys) facing you and leaning back a little
+      const bodyGeo = new THREE.BoxGeometry(0.46, 0.56, 0.2);
       const body = new THREE.Mesh(bodyGeo, black);
-      // the dial on the sloping front
-      const dialGroup = new THREE.Group();
-      dialGroup.position.set(0, 0.04, 0.2);
-      dialGroup.rotation.x = -0.55;
-      const dialFace = new THREE.Mesh(new THREE.CircleGeometry(0.115, 32), face);
-      const dialRing = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 8, 32), black);
-      dialRing.position.z = 0.012;
-      dialGroup.add(dialFace, dialRing);
-      for (let k = 0; k < 10; k++) {
-        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.017, 12), black);
-        const a = -0.9 + (k / 10) * Math.PI * 1.65;
-        hole.position.set(Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0.014);
-        dialGroup.add(hole);
+      // a raised frame round the keypad
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.02), black);
+      panel.position.set(0.02, -0.04, 0.11);
+      const keys = new THREE.Group();
+      const keyGeo = new THREE.BoxGeometry(0.07, 0.07, 0.025);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+        const k = new THREE.Mesh(keyGeo, key);
+        k.position.set(-0.08 + c * 0.1 + 0.02, 0.08 - r * 0.11 - 0.04, 0.125);
+        keys.add(k);
       }
-      // the receiver lying across the top
+      // the receiver lying across the top, its two ends on the cradle
       const handle = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.34, 0, 0), new THREE.Vector3(-0.2, 0.08, 0), new THREE.Vector3(0, 0.11, 0),
-        new THREE.Vector3(0.2, 0.08, 0), new THREE.Vector3(0.34, 0, 0),
-      ]), 30, 0.04, 10, false);
+        new THREE.Vector3(-0.3, 0, 0), new THREE.Vector3(-0.18, 0.07, 0), new THREE.Vector3(0, 0.1, 0),
+        new THREE.Vector3(0.18, 0.07, 0), new THREE.Vector3(0.3, 0, 0),
+      ]), 30, 0.038, 10, false);
+      const cup = new THREE.CylinderGeometry(0.075, 0.055, 0.06, 20);
       const receiver = new THREE.Group();
-      receiver.position.set(0, 0.2, -0.04);
-      const cup = new THREE.CylinderGeometry(0.085, 0.06, 0.07, 20);
-      const cl = new THREE.Mesh(cup, black); cl.position.set(-0.35, -0.04, 0);
-      const cr = new THREE.Mesh(cup, black); cr.position.set(0.35, -0.04, 0);
+      receiver.position.set(0, 0.33, 0);
+      const cl = new THREE.Mesh(cup, black); cl.position.set(-0.3, -0.035, 0);
+      const cr = new THREE.Mesh(cup, black); cr.position.set(0.3, -0.035, 0);
       receiver.add(new THREE.Mesh(handle, black), cl, cr);
-      // its coiled cord, from the receiver round to the body's side
+      const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.16), black);
+      cradle.position.set(0, 0.29, 0);
+      // the coiled cord down its left side
       const coil = [];
-      for (let i = 0; i <= 160; i++) {
-        const k = i / 160;
-        const a = k * Math.PI * 2 * 18;
-        const base = new THREE.Vector3(-0.38 - Math.sin(k * Math.PI) * 0.18, 0.16 - k * 0.22 - Math.sin(k * Math.PI) * 0.12, -0.05 + k * 0.05);
-        coil.push(base.add(new THREE.Vector3(0, Math.cos(a) * 0.022, Math.sin(a) * 0.022)));
+      for (let i = 0; i <= 150; i++) {
+        const k = i / 150;
+        const a = k * Math.PI * 2 * 16;
+        coil.push(new THREE.Vector3(-0.31 + Math.cos(a) * 0.028 - Math.sin(k * Math.PI) * 0.05, 0.3 - k * 0.6, Math.sin(a) * 0.028));
       }
-      const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 600, 0.008, 5, false);
-      phone.add(body, dialGroup, receiver, new THREE.Mesh(cord, black));
-      disposables.push(bodyGeo, handle, cup, cord);
-      const at = PHONE_AT;
-      phone.position.copy(at);
-      phone.scale.setScalar(1.6);
-      phone.rotation.set(0.12, 0.35, -0.08); // turned a little toward you, hanging slightly askew
+      const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 560, 0.008, 5, false);
+      phone.add(body, panel, keys, cradle, receiver, new THREE.Mesh(cord, black));
+      disposables.push(bodyGeo, panel.geometry, keyGeo, handle, cup, cradle.geometry, cord);
+      phone.position.copy(PHONE_AT);
+      phone.scale.setScalar(1.25);
+      // facing you as you arrive, leaning back a little, slightly askew
+      phone.lookAt(spawnPos.x, PHONE_AT.y, spawnPos.z);
+      phone.rotateX(-0.18);
+      phone.rotateZ(0.06);
       phone.traverse((o) => { o.raycast = () => {}; });
       group.add(phone);
       phone.updateMatrixWorld(true);
-      const w = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(phone.matrixWorld);
-      // bound shut: a cross of black cord over it, front to back
-      strings([
-        [w(-0.42, 0.34, 0.3), w(0.42, -0.16, 0.3)],
-        [w(-0.42, -0.16, 0.3), w(0.42, 0.34, 0.3)],
-      ], 0.014, black, 'p2-telephone-cross');
-      // hung on one line, straight up to the net
-      const top = w(0, 0.32, -0.04);
-      strings([[top, new THREE.Vector3(top.x, groundY + Math.sqrt(NET * NET - Math.min(NET - 0.5, Math.hypot(top.x - centre.x, top.z - centre.y)) ** 2) * 0.62, top.z)]], 0.004, threadMat, 'p2-telephone-line');
+      phoneHook = new THREE.Vector3(0.24, -0.05, 0.05).applyMatrix4(phone.matrixWorld); // its right side, toward the puppet
       // the strings that hold you keep clear of it
-      capsules.push({ a: w(-0.4, 0, 0), b: w(0.4, 0, 0), r: 0.6 });
-      capsules.push({ a: top, b: top.clone().setY(top.y + 25), r: 0.08 });
+      capsules.push({ a: new THREE.Vector3(0, -0.35, 0).applyMatrix4(phone.matrixWorld), b: new THREE.Vector3(0, 0.45, 0).applyMatrix4(phone.matrixWorld), r: 0.5, phone: true });
     }
 
     // --- light and shadow: the cage presses down through its shadow ---
@@ -767,7 +754,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
   // hands would be, just below the edge of the view. ---
   const puppetMat = fishingLineMaterial(1.3);
   disposables.push(puppetMat);
-  const puppet = new THREE.InstancedMesh(threadGeo, puppetMat, 3);
+  const puppet = new THREE.InstancedMesh(threadGeo, puppetMat, 4);
   puppet.name = 'p2-puppet-strings';
   puppet.frustumCulled = false;
   puppet.raycast = () => {};
@@ -797,9 +784,10 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     return _c1.distanceTo(_c2);
   }
   // how far a string from end to top would cut into the nearest hand (0: clear)
-  function cut(end, top) {
+  function cut(end, top, skipPhone = false) {
     let worst = 0;
     for (const c of capsules) {
+      if (skipPhone && c.phone) continue;
       const d = segDist(end, top, c.a, c.b);
       if (d < c.r + 0.08) worst = Math.max(worst, c.r + 0.08 - d);
     }
@@ -828,7 +816,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     camera.getWorldQuaternion(pQ);
     const hands = getHands();
     let n = 0;
-    if (hands.length) hands.slice(0, 2).forEach((h) => h.getWorldPosition(pEnds[n++]));
+    if (hands.length) [...hands].sort((a, b) => (a.userData.handedness === 'left' ? -1 : 0) - (b.userData.handedness === 'left' ? -1 : 0)).slice(0, 2).forEach((h) => h.getWorldPosition(pEnds[n++]));
     else SCREEN_HANDS.forEach((o) => pEnds[n++].copy(o).applyQuaternion(pQ).add(pHead));
     pEnds[n++].copy(pHead).add(new THREE.Vector3(0, 0.32, 0)); // above the head
     for (let i = 0; i < 3; i++) {
@@ -849,10 +837,25 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       pDummy.updateMatrix();
       puppet.setMatrixAt(i, pDummy.matrix);
     }
+    // the line from your left hand to the telephone (hidden while a hand
+    // stands between you, so it never cuts through one)
+    if (phoneHook && n >= 2) {
+      const from = pEnds[0];
+      const dir = phoneHook.clone().sub(from);
+      const len = dir.length();
+      if (len > 0.3 && len < 40 && cut(from, phoneHook, true) === 0) {
+        pDummy.position.copy(from).addScaledVector(dir, 0.5);
+        pDummy.scale.set(0.0025, len, 0.0025);
+        pDummy.quaternion.setFromUnitVectors(UPV, dir.normalize());
+      } else pDummy.scale.set(0, 0, 0);
+      pDummy.updateMatrix();
+      puppet.setMatrixAt(3, pDummy.matrix);
+    }
     puppet.instanceMatrix.needsUpdate = true;
   }
 
   let tShadow = 0;
+  let phoneHook = null;
   return {
     object3D: group,
     update(delta, _raycaster, camera) {
