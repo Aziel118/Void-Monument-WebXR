@@ -629,8 +629,42 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       group.add(phone);
       phone.updateMatrixWorld(true);
       phoneHook = new THREE.Vector3(0.24, -0.05, 0.05).applyMatrix4(phone.matrixWorld); // its right side, toward the puppet
-      // the strings that hold you keep clear of it
-      capsules.push({ a: new THREE.Vector3(0, -0.35, 0).applyMatrix4(phone.matrixWorld), b: new THREE.Vector3(0, 0.45, 0).applyMatrix4(phone.matrixWorld), r: 0.5, phone: true });
+      // the eyes round the telephone (drawn on her page by another
+      // participant, kept by her): a few small eyes in thin dark line with a
+      // little red, only here. Half shut; as you come near the telephone
+      // they open and turn to you.
+      const eyeTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 128;
+        const g = c.getContext('2d');
+        g.lineWidth = 6; g.strokeStyle = '#2a2420'; g.fillStyle = '#f3ece1';
+        g.beginPath(); g.moveTo(14, 64); g.quadraticCurveTo(128, -18, 242, 64); g.quadraticCurveTo(128, 146, 14, 64); g.closePath();
+        g.fill(); g.stroke();
+        g.save(); g.clip();
+        g.fillStyle = '#9a2a22'; g.beginPath(); g.arc(128, 64, 34, 0, Math.PI * 2); g.fill();
+        g.lineWidth = 3; g.strokeStyle = '#5a1712'; g.stroke();
+        g.fillStyle = '#1c1612'; g.beginPath(); g.arc(128, 64, 13, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.8)'; g.beginPath(); g.arc(138, 55, 5, 0, Math.PI * 2); g.fill();
+        g.restore();
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      })();
+      const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, toneMapped: false });
+      const eyeGeo = new THREE.PlaneGeometry(1, 0.5);
+      disposables.push(eyeTex, eyeMat, eyeGeo);
+      for (let i = 0; i < 6; i++) {
+        const m = new THREE.Mesh(eyeGeo, eyeMat);
+        const a = (i / 6) * Math.PI * 2 + 0.4;
+        const off = new THREE.Vector3(Math.cos(a) * (0.75 + (i % 2) * 0.25), Math.sin(a) * (0.55 + (i % 3) * 0.12), (i % 2 ? 0.15 : -0.1));
+        m.position.copy(off).applyMatrix4(phone.matrixWorld);
+        m.position.y = Math.max(m.position.y, PHONE_AT.y - 0.3); // none down in the sand
+        m.raycast = () => {};
+        group.add(m);
+        phoneEyes.push({ m, size: 0.2 + (i % 3) * 0.06, base: m.position.clone(), phase: i * 1.7 });
+      }
+      // the strings that hold you keep clear of it, and of its eyes
+      capsules.push({ a: new THREE.Vector3(0, -0.35, 0).applyMatrix4(phone.matrixWorld), b: new THREE.Vector3(0, 0.45, 0).applyMatrix4(phone.matrixWorld), r: 1.15, phone: true });
     }
 
     // --- light and shadow: the cage presses down through its shadow ---
@@ -856,11 +890,31 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
 
   let tShadow = 0;
   let phoneHook = null;
+  const phoneEyes = [];
+  let eyesOpen = 0;
+  const eyeLook = new THREE.Object3D();
+  const eyeCam = new THREE.Vector3();
   return {
     object3D: group,
     update(delta, _raycaster, camera) {
       tShadow += delta;
       updatePuppet(camera, tShadow);
+      if (phoneEyes.length && camera) {
+        camera.getWorldPosition(eyeCam);
+        // nearer than about 4 m to the telephone, they open
+        const want = eyeCam.distanceTo(PHONE_AT) < 4 ? 1 : 0;
+        eyesOpen += (want - eyesOpen) * (1 - Math.exp(-(want ? 1.2 : 0.6) * delta));
+        phoneEyes.forEach((e) => {
+          e.m.position.copy(e.base).add(new THREE.Vector3(0, Math.sin(tShadow * 0.5 + e.phase) * 0.04, 0));
+          eyeLook.position.copy(e.m.position);
+          eyeLook.updateMatrixWorld();
+          eyeLook.lookAt(eyeCam);
+          e.m.quaternion.slerp(eyeLook.quaternion, 1 - Math.exp(-(0.6 + eyesOpen * 2) * delta));
+          const blink = Math.pow(Math.max(0, Math.sin(tShadow * 0.9 + e.phase * 2.3)), 60);
+          const open = (0.22 + 0.78 * eyesOpen) * (1 - blink);
+          e.m.scale.set(e.size, e.size * Math.max(0.06, open), e.size);
+        });
+      }
 
       // the light shifts slowly; the shadow of the cage creeps over everything
       shadowUniforms.uShadowDrift.value.set(Math.sin(tShadow * 0.045) * 2.2, Math.sin(tShadow * 0.031 + 1.3) * 1.6);
