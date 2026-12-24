@@ -166,6 +166,7 @@ export function createP6Changes(root, spawn) {
 
   const DIM = new THREE.Color(0xb7b8b8);
   let roll = 0;
+  let lastRig = null;
   let stage = 'tunnel'; // tunnel -> toWhite -> white -> toMonument
   let stageT = 0;
   let voidStart = null;
@@ -223,6 +224,7 @@ export function createP6Changes(root, spawn) {
       }
     },
     resolveCollision(rig) {
+      lastRig = rig;
       if (!camera) return;
       camera.getWorldPosition(head);
       if (stage === 'tunnel') {
@@ -278,6 +280,8 @@ export function createP6Changes(root, spawn) {
       }
     },
     dispose() {
+      // leaving P6 by any route (e.g. the back button): level again
+      if (lastRig) lastRig.rotation.z = 0;
       veil.removeFromParent();
       disposables.forEach((d) => d.dispose());
     },
