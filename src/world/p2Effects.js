@@ -145,8 +145,8 @@ export function createFingerThreads(root) {
 // Clear fishing line: nearly see-through, picking up the sky, and catching
 // the sun in small bright glints along its length as you move.
 const FISHING_SUN = new THREE.Vector3(0, 7, -8);
-export function fishingLineMaterial(strength = 1) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xe9f2f4, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.38, depthWrite: false, envMapIntensity: 1.6 });
+export function fishingLineMaterial(strength = 1, opacity = 0.38) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xe9f2f4, roughness: 0.04, metalness: 0.0, transparent: true, opacity, depthWrite: false, envMapIntensity: 1.6 });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uLineSun = { value: FISHING_SUN };
     shader.vertexShader = shader.vertexShader
@@ -172,7 +172,7 @@ export function fishingLineMaterial(strength = 1) {
         }
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'p2-fishing-line';
+  m.customProgramCacheKey = () => `p2-fishing-line-${strength}-${opacity}`;
   return m;
 }
 
@@ -345,6 +345,8 @@ export function createSunAtmosphere(sunWorldPos) {
 // same thread closing over the whole world from the horizon, held at its
 // rim by the outer hands. You stay on the ground. The net's rim is as far
 // as you can go.
+const PHONE_AT = new THREE.Vector3(-1.6, 3.4, -2.5);
+
 export function createHandForest(root, spawnPos, getHands = () => []) {
   const group = new THREE.Group();
   group.name = 'p2-hand-forest';
@@ -490,6 +492,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       const p = new THREE.Vector2(x, z);
       if (taken.some((q) => q.distanceTo(p) < 1.8)) continue;
       if (peaks.some((pk) => Math.hypot(x - pk.x, z - pk.z) < pk.r + 1.2)) continue;
+      if (Math.hypot(x - PHONE_AT.x, z - PHONE_AT.z) < 2.8) continue; // room round the telephone
       if (placed.some((q) => q.p.distanceTo(p) < 2.3)) continue;
       const shape = shapes[placed.length % shapes.length];
       const s = r > 26 ? rand(1.2, 2.2) : rand(0.8, 1.45);
@@ -568,6 +571,80 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       if (near[1] && Math.random() < 0.5) net.push([k, near[1].t.tip]);
     });
     strings(net, 0.016, netMat, 'p2-world-net');
+
+    // --- the telephone from her drawing: in it a large hand reaches down
+    //     from above, lines hang from its fingers, the puppet in the middle
+    //     and an old dial telephone on the left, each on its line. ("I drew
+    //     a telephone crossed out: speech controlled, not allowed to say
+    //     what we really felt.") Here: a dial telephone hanging on one line
+    //     from the net, to the left ahead of you as you arrive (you are the
+    //     puppet, on your own lines), bound shut with a cross of black cord.
+    {
+      const phone = new THREE.Group();
+      phone.name = 'p2-telephone';
+      const black = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.3, metalness: 0.1 });
+      const face = new THREE.MeshStandardMaterial({ color: 0xe9dfcc, roughness: 0.6 });
+      disposables.push(black, face);
+      // the body: a low box, narrower at the top, its front sloping back
+      const bodyGeo = new THREE.BoxGeometry(0.56, 0.26, 0.5, 1, 1, 1);
+      { const p = bodyGeo.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * 0.82); p.setZ(i, p.getZ(i) * 0.7 - 0.04); } bodyGeo.computeVertexNormals(); }
+      const body = new THREE.Mesh(bodyGeo, black);
+      // the dial on the sloping front
+      const dialGroup = new THREE.Group();
+      dialGroup.position.set(0, 0.04, 0.2);
+      dialGroup.rotation.x = -0.55;
+      const dialFace = new THREE.Mesh(new THREE.CircleGeometry(0.115, 32), face);
+      const dialRing = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 8, 32), black);
+      dialRing.position.z = 0.012;
+      dialGroup.add(dialFace, dialRing);
+      for (let k = 0; k < 10; k++) {
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.017, 12), black);
+        const a = -0.9 + (k / 10) * Math.PI * 1.65;
+        hole.position.set(Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0.014);
+        dialGroup.add(hole);
+      }
+      // the receiver lying across the top
+      const handle = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.34, 0, 0), new THREE.Vector3(-0.2, 0.08, 0), new THREE.Vector3(0, 0.11, 0),
+        new THREE.Vector3(0.2, 0.08, 0), new THREE.Vector3(0.34, 0, 0),
+      ]), 30, 0.04, 10, false);
+      const receiver = new THREE.Group();
+      receiver.position.set(0, 0.2, -0.04);
+      const cup = new THREE.CylinderGeometry(0.085, 0.06, 0.07, 20);
+      const cl = new THREE.Mesh(cup, black); cl.position.set(-0.35, -0.04, 0);
+      const cr = new THREE.Mesh(cup, black); cr.position.set(0.35, -0.04, 0);
+      receiver.add(new THREE.Mesh(handle, black), cl, cr);
+      // its coiled cord, from the receiver round to the body's side
+      const coil = [];
+      for (let i = 0; i <= 160; i++) {
+        const k = i / 160;
+        const a = k * Math.PI * 2 * 18;
+        const base = new THREE.Vector3(-0.38 - Math.sin(k * Math.PI) * 0.18, 0.16 - k * 0.22 - Math.sin(k * Math.PI) * 0.12, -0.05 + k * 0.05);
+        coil.push(base.add(new THREE.Vector3(0, Math.cos(a) * 0.022, Math.sin(a) * 0.022)));
+      }
+      const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 600, 0.008, 5, false);
+      phone.add(body, dialGroup, receiver, new THREE.Mesh(cord, black));
+      disposables.push(bodyGeo, handle, cup, cord);
+      const at = PHONE_AT;
+      phone.position.copy(at);
+      phone.scale.setScalar(1.6);
+      phone.rotation.set(0.12, 0.35, -0.08); // turned a little toward you, hanging slightly askew
+      phone.traverse((o) => { o.raycast = () => {}; });
+      group.add(phone);
+      phone.updateMatrixWorld(true);
+      const w = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(phone.matrixWorld);
+      // bound shut: a cross of black cord over it, front to back
+      strings([
+        [w(-0.42, 0.34, 0.3), w(0.42, -0.16, 0.3)],
+        [w(-0.42, -0.16, 0.3), w(0.42, 0.34, 0.3)],
+      ], 0.014, black, 'p2-telephone-cross');
+      // hung on one line, straight up to the net
+      const top = w(0, 0.32, -0.04);
+      strings([[top, new THREE.Vector3(top.x, groundY + Math.sqrt(NET * NET - Math.min(NET - 0.5, Math.hypot(top.x - centre.x, top.z - centre.y)) ** 2) * 0.62, top.z)]], 0.004, threadMat, 'p2-telephone-line');
+      // the strings that hold you keep clear of it
+      capsules.push({ a: w(-0.4, 0, 0), b: w(0.4, 0, 0), r: 0.6 });
+      capsules.push({ a: top, b: top.clone().setY(top.y + 25), r: 0.08 });
+    }
 
     // --- light and shadow: the cage presses down through its shadow ---
     // Light from the sky above the sun falls through the net and the web
@@ -781,6 +858,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     update(delta, _raycaster, camera) {
       tShadow += delta;
       updatePuppet(camera, tShadow);
+
       // the light shifts slowly; the shadow of the cage creeps over everything
       shadowUniforms.uShadowDrift.value.set(Math.sin(tShadow * 0.045) * 2.2, Math.sin(tShadow * 0.031 + 1.3) * 1.6);
       if (shadowUniforms.uNetShadow.value) shadowUniforms.uShadowOn.value = Math.min(1, shadowUniforms.uShadowOn.value + delta / 2);
