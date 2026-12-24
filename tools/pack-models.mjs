@@ -21,7 +21,7 @@ import { basename, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
-import { dedup, prune, reorder, quantize } from '@gltf-transform/functions';
+import { dedup, prune, reorder } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -52,11 +52,14 @@ for (const name of names) {
   const sourcePath = join(SOURCE_DIR, name);
   console.log(`Packing ${name}…`);
   const doc = await io.read(sourcePath);
-  await doc.transform(dedup(), prune(), reorder({ encoder: MeshoptEncoder }), quantize());
+  // No quantize(): the scene effects read vertex positions directly, and
+  // quantized (integer, rescaled) positions break them. Empty nodes and
+  // material names are kept because the code looks some of them up by name.
+  await doc.transform(dedup({ keepUniqueNames: true }), prune({ keepLeaves: true }), reorder({ encoder: MeshoptEncoder }));
   doc
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
-    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
+    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
   const glb = await io.writeBinary(doc);
   const gz = gzipSync(glb, { level: 9 });
   const hash = createHash('sha256').update(gz).digest('hex').slice(0, 8);

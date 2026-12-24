@@ -1,4 +1,20 @@
 {
-  "MainArtifact.glb": ["MainArtifact.glb-4a0a530f-p00.bin"],
-  "P2.glb": ["P2.glb-4a84970f-p00.bin"]
+  "MainArtifact.glb": [
+    "MainArtifact.glb-f81afa74-p00.bin"
+  ],
+  "P1.glb": [
+    "P1.glb-7e4e113b-p00.bin"
+  ],
+  "P2.glb": [
+    "P2.glb-3cd24922-p00.bin"
+  ],
+  "P3.glb": [
+    "P3.glb-02c0be4d-p00.bin"
+  ],
+  "P5.glb": [
+    "P5.glb-75f5d303-p00.bin"
+  ],
+  "P7.glb": [
+    "P7.glb-03ac78da-p00.bin"
+  ]
 }
