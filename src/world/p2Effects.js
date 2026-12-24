@@ -828,6 +828,9 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     return worst;
   }
   const pTops = [null, null, null];
+  const pShown = [null, null, null];
+  const pVel = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  let puppetDt = 1 / 60;
   const pLast = [new THREE.Vector3(1e9, 0, 0), new THREE.Vector3(1e9, 0, 0), new THREE.Vector3(1e9, 0, 0)];
   const cand = new THREE.Vector3();
   function pickTop(i, end) {
@@ -851,7 +854,11 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     const hands = getHands();
     let n = 0;
     if (hands.length) [...hands].sort((a, b) => (a.userData.handedness === 'left' ? -1 : 0) - (b.userData.handedness === 'left' ? -1 : 0)).slice(0, 2).forEach((h) => h.getWorldPosition(pEnds[n++]));
-    else SCREEN_HANDS.forEach((o) => pEnds[n++].copy(o).applyQuaternion(pQ).add(pHead));
+    else SCREEN_HANDS.forEach((o, k) => {
+      pEnds[n].copy(o).applyQuaternion(pQ).add(pHead);
+      pEnds[n].y += Math.sin(stepPhase * Math.PI + k * Math.PI) * 0.07 * moving; // the arms jerk up in turn
+      n++;
+    });
     pEnds[n++].copy(pHead).add(new THREE.Vector3(0, 0.32, 0)); // above the head
     for (let i = 0; i < 3; i++) {
       if (i >= n) { pDummy.scale.set(0, 0, 0); pDummy.updateMatrix(); puppet.setMatrixAt(i, pDummy.matrix); continue; }
@@ -861,8 +868,15 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       if (!pTops[i] || pLast[i].distanceTo(end) > 0.25 || cut(end, pTops[i]) > 0) {
         pTops[i] = pickTop(i, end);
         pLast[i].copy(end);
+        if (!pShown[i]) pShown[i] = pTops[i].clone();
       }
-      pTop.copy(pTops[i]);
+      // the top of each line follows slowly, so when you move the lines lean
+      // back and swing after you, as a puppet's strings do from the hand
+      // that works it
+      pVel[i].addScaledVector(pTops[i].clone().sub(pShown[i]), 6 * puppetDt).multiplyScalar(Math.exp(-2.2 * puppetDt));
+      pShown[i].addScaledVector(pVel[i], puppetDt);
+      if (cut(end, pShown[i]) > 0) { pShown[i].copy(pTops[i]); pVel[i].set(0, 0, 0); }
+      pTop.copy(pShown[i]);
       const dir = pTop.clone().sub(end);
       const len = dir.length();
       pDummy.position.copy(end).addScaledVector(dir, 0.5);
@@ -890,6 +904,10 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
 
   let tShadow = 0;
   let phoneHook = null;
+  let lastRigX = null;
+  let lastRigZ = null;
+  let stepPhase = 0;
+  let moving = 0;
   const phoneEyes = [];
   let eyesOpen = 0;
   const eyeLook = new THREE.Object3D();
@@ -898,6 +916,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     object3D: group,
     update(delta, _raycaster, camera) {
       tShadow += delta;
+      puppetDt = Math.min(delta, 0.1);
       updatePuppet(camera, tShadow);
       if (phoneEyes.length && camera) {
         camera.getWorldPosition(eyeCam);
@@ -923,7 +942,26 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     // on the ground, always (no flying up, no sinking through), and no
     // further than the net's rim
     resolveCollision(rig) {
-      rig.position.y = spawnY;
+      // walking as a puppet is walked: not a glide but a series of tugs,
+      // each lifting you a little and tipping you to one side, then the
+      // other; standing still, you hang and sway slightly (screens only: in
+      // the headset your own body moves you, and a tipping world makes
+      // people sick)
+      const xr = rig.userData.xrPresenting === true;
+      if (!xr && lastRigX !== null) {
+        const dx = rig.position.x - lastRigX;
+        const dz = rig.position.z - lastRigZ;
+        const d = Math.hypot(dx, dz);
+        moving += ((d > 0.002 ? 1 : 0) - moving) * (1 - Math.exp(-6 * puppetDt));
+        if (d > 0.002) {
+          stepPhase += d / 0.55; // one tug every ~0.55 m
+          const pull = 0.3 + 0.7 * Math.pow(Math.sin(stepPhase * Math.PI), 2);
+          rig.position.x = lastRigX + dx * pull * 1.35;
+          rig.position.z = lastRigZ + dz * pull * 1.35;
+        }
+      }
+      rig.position.y = spawnY + (xr ? 0 : Math.abs(Math.sin(stepPhase * Math.PI)) * 0.07 * moving + Math.sin(tShadow * 0.7) * 0.012);
+      rig.rotation.z = xr ? 0 : Math.sin(stepPhase * Math.PI) * 0.035 * moving + Math.sin(tShadow * 0.45) * 0.006;
       for (const c of colliders) {
         const ex = rig.position.x - c.x;
         const ez = rig.position.z - c.z;
@@ -949,6 +987,8 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
         rig.position.x = centre.x + (dx / d) * REACH;
         rig.position.z = centre.y + (dz / d) * REACH;
       }
+      lastRigX = rig.position.x;
+      lastRigZ = rig.position.z;
     },
     dispose() {
       disposables.forEach((x) => x.dispose());
