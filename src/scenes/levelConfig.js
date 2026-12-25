@@ -36,7 +36,10 @@ export const LEVELS = [
     glb: '/models/P2.glb',
     spawn: [0, 0, 3],
     color: 0xffa94d,
-    sky: { type: 'equirect', url: '/sky/p2.jpg' },
+    // the sky: a golden sea of clouds she chose (Dec 2026), turned so its
+    // sun sits where the scene's own sun is
+    // (the light on things stays from the old sky, which she confirmed)
+    sky: { type: 'equirect', url: '/sky/p2-sea.jpg', envUrl: '/sky/p2.jpg' },
     // The flat directional sun + ambient hemisphere light everything in the
     // scene equally regardless of distance, which read as uniformly bright;
     // this space gets its own point light instead (see p2Effects.js), so

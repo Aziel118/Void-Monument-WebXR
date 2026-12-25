@@ -254,6 +254,15 @@ export async function applyEnvironment(scene, level) {
     } catch (err) {
       console.warn(`[environment] Failed to load reflection HDR for ${level.id}`, err);
     }
+  } else if (level.sky?.envUrl) {
+    // a sky shown as the background, with the light on things still taken
+    // from another picture (P2: the participant confirmed the colours of the
+    // hands and rock under the old sky, so they keep that light)
+    try {
+      scene.environment = await loadEquirect(level.sky.envUrl);
+    } catch (err) {
+      console.warn(`[environment] Failed to load reflection sky for ${level.id}`, err);
+    }
   } else if (backgroundApplied && level.sky.type === 'equirect') {
     scene.environment = scene.background;
   }

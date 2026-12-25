@@ -1149,6 +1149,11 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     const far = cam.getWorldPosition(new THREE.Vector3()).distanceTo(glassPos) > 22;
     if (far || (small && !renderer.xr.isPresenting && glassFrame % 2)) return;
     const was = puppet.visible;
+    // the telephone stays out of the glass: its black receiver and coiled
+    // cord showed there as stray black loops (her call)
+    const phoneObj = group.getObjectByName('p2-telephone');
+    const phoneWas = phoneObj?.visible;
+    if (phoneObj) phoneObj.visible = false;
     const bg = scene.background;
     const swapSky = !!bg?.isTexture && bg.mapping === THREE.EquirectangularReflectionMapping;
     if (swapSky) { skyBallMat.uniforms.uMap.value = bg; scene.background = null; skyBall.visible = true; }
@@ -1158,6 +1163,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     body.visible = false;
     puppet.visible = was;
     if (swapSky) { scene.background = bg; skyBall.visible = false; }
+    if (phoneObj) phoneObj.visible = phoneWas;
   };
 
   let tShadow = 0;
