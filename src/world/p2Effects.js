@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { assetUrl } from '../assetUrl.js';
 import { makeFeatherTexture } from './portal.js';
 
@@ -346,6 +347,14 @@ export function createSunAtmosphere(sunWorldPos) {
 // rim by the outer hands. You stay on the ground. The net's rim is as far
 // as you can go.
 const PHONE_AT = new THREE.Vector3(-1.5, 1.6, 2.0); // to your left, at the height of your hand, clear of her hands
+// her own idea from the second round: a mirror on the island, so you can see
+// that you are a puppet. To your right as you arrive (the telephone is to
+// your left), where none of her own hands stands between you and it.
+const MIRROR_AT = new THREE.Vector2(4.0, 4.15);
+// on a screen the eye was at a person's height on the sand, which with her
+// giant hands read as crawling ("like a crawling animal", and it made her
+// feel 3D-sick): raised a little. In the headset your own height stays.
+const SCREEN_LIFT = 0.7;
 
 export function createHandForest(root, spawnPos, getHands = () => []) {
   const group = new THREE.Group();
@@ -493,6 +502,12 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       if (taken.some((q) => q.distanceTo(p) < 1.8)) continue;
       if (peaks.some((pk) => Math.hypot(x - pk.x, z - pk.z) < pk.r + 1.2)) continue;
       if (Math.hypot(x - PHONE_AT.x, z - PHONE_AT.z) < 2.8) continue; // room round the telephone
+      if (Math.hypot(x - MIRROR_AT.x, z - MIRROR_AT.y) < 4.3) continue; // and round the mirror, so none leans across it
+      { // and off the way from where you arrive to the mirror, so you see it, and yourself in it
+        const ax = MIRROR_AT.x - spawnPos.x, az = MIRROR_AT.y - spawnPos.z;
+        const t = THREE.MathUtils.clamp(((x - spawnPos.x) * ax + (z - spawnPos.z) * az) / (ax * ax + az * az), 0, 1);
+        if (Math.hypot(x - spawnPos.x - ax * t, z - spawnPos.z - az * t) < 2.6) continue;
+      }
       if (placed.some((q) => q.p.distanceTo(p) < 2.3)) continue;
       const shape = shapes[placed.length % shapes.length];
       const s = r > 26 ? rand(1.2, 2.2) : rand(0.8, 1.45);
@@ -773,8 +788,31 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     if (!o.isMesh || !/^p{6,}/.test(o.name)) return;
     const b = new THREE.Box3().setFromObject(o);
     const c = b.getCenter(new THREE.Vector3());
-    peaks.push({ x: c.x, z: c.z, r: Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2 + 0.7 });
+    peaks.push({ x: c.x, z: c.z, r: Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2 + 0.7, h: b.max.y - b.min.y, top: b.max.y, mesh: o });
   });
+  // second round: "the biggest, main mountain you can't go up, but the two
+  // smaller ones you could stand on to feel it". The tallest keeps its ring;
+  // on the other two you walk up their slopes and stand on top.
+  const tallest = peaks.reduce((m, pk) => (pk.h > (m?.h ?? -1) ? pk : m), null);
+  peaks.forEach((pk) => { pk.climb = pk !== tallest; });
+  const downRay = new THREE.Raycaster();
+  downRay.far = 50;
+  const DOWN = new THREE.Vector3(0, -1, 0);
+  const rayFrom = new THREE.Vector3();
+  // how far above the sand the rock is under (x, z), 0 off the rock
+  function rockUnder(x, z) {
+    let best = 0;
+    for (const pk of peaks) {
+      if (!pk.climb || Math.hypot(x - pk.x, z - pk.z) > pk.r) continue;
+      rayFrom.set(x, pk.top + 5, z);
+      downRay.set(rayFrom, DOWN);
+      const hit = downRay.intersectObject(pk.mesh, false)[0];
+      if (hit) best = Math.max(best, hit.point.y - spawnY);
+    }
+    return best;
+  }
+  let climbY = 0;
+  let groundNow = spawnY;
 
   const vignette = document.createElement('div');
   vignette.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;'
@@ -902,6 +940,187 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     puppet.instanceMatrix.needsUpdate = true;
   }
 
+  // --- the mirror (her idea, second round): "if there were a mirror on the
+  // island, showing yourself as a puppet with strings on its arms and legs,
+  // it would say the marionette feeling more clearly". You never see your
+  // own body; only in the glass is there a wooden puppet where you stand,
+  // strings from its head, wrists and knees up into the net, its limbs
+  // jerking with each tug of your walk. In the headset its hands are yours.
+  const small = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const MW = 1.35, MH = 2.75;
+  const mirrorGroup = new THREE.Group();
+  mirrorGroup.name = 'p2-mirror';
+  // stand it on the sand
+  let sandY = spawnY;
+  {
+    const r = new THREE.Raycaster(new THREE.Vector3(MIRROR_AT.x, spawnY + 30, MIRROR_AT.y), DOWN, 0, 60);
+    const hits = r.intersectObject(root, true).filter((h) => !HAND_NAME.test(h.object.name) && !/^p{6,}/.test(h.object.name));
+    if (hits.length) sandY = hits[0].point.y;
+  }
+  const glass = new Reflector(new THREE.PlaneGeometry(MW, MH), {
+    textureWidth: small ? 384 : 768,
+    textureHeight: small ? 768 : 1536,
+    clipBias: 0.003,
+    color: 0xc9c2b4, // old glass, a little warm and dim
+  });
+  glass.position.set(0, MH / 2 + 0.12, 0.012);
+  const frameMat = rimOf(new THREE.MeshStandardMaterial({ color: 0x3a2516, roughness: 0.75 }));
+  const bar = (w, h, x, y) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), frameMat);
+    m.position.set(x, y, 0);
+    mirrorGroup.add(m);
+    disposables.push(m.geometry);
+  };
+  bar(MW + 0.14, 0.07, 0, MH + 0.155); bar(MW + 0.14, 0.07, 0, 0.085);
+  bar(0.07, MH + 0.14, -MW / 2 - 0.035, MH / 2 + 0.12); bar(0.07, MH + 0.14, MW / 2 + 0.035, MH / 2 + 0.12);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(MW, MH), frameMat);
+  back.position.set(0, MH / 2 + 0.12, -0.02);
+  back.rotation.y = Math.PI;
+  mirrorGroup.add(glass, back);
+  disposables.push(back.geometry, frameMat, { dispose: () => { glass.geometry.dispose(); glass.dispose(); } });
+  mirrorGroup.position.set(MIRROR_AT.x, sandY - 0.08, MIRROR_AT.y);
+  mirrorGroup.lookAt(spawnPos.x, sandY - 0.08, spawnPos.z);
+  mirrorGroup.rotateX(-0.05); // leaning back a little in the sand
+  mirrorGroup.traverse((o) => { o.raycast = () => {}; });
+  group.add(mirrorGroup);
+
+  // the puppet you are, seen only in the glass
+  const wood = rimOf(new THREE.MeshStandardMaterial({ color: 0xc29467, roughness: 0.6 }));
+  const joint = rimOf(new THREE.MeshStandardMaterial({ color: 0x8a5d3b, roughness: 0.55 }));
+  const body = new THREE.Group();
+  body.name = 'p2-mirror-puppet';
+  body.visible = false;
+  const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 10);
+  const unitBall = new THREE.SphereGeometry(1, 14, 10);
+  disposables.push(wood, joint, unitCyl, unitBall);
+  const seg = () => { const m = new THREE.Mesh(unitCyl, wood); body.add(m); return m; };
+  const ball = (mat = joint) => { const m = new THREE.Mesh(unitBall, mat); body.add(m); return m; };
+  const head = ball(wood), neck = seg(), chest = seg(), hipsM = seg();
+  const limbs = ['uaL', 'faL', 'uaR', 'faR', 'thL', 'shL', 'thR', 'shR'].reduce((o, k) => ({ ...o, [k]: seg() }), {});
+  const joints = ['shL', 'elL', 'waL', 'shR', 'elR', 'waR', 'hpL', 'knL', 'ftL', 'hpR', 'knR', 'ftR'].reduce((o, k) => ({ ...o, [k]: ball() }), {});
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xf4ecd8, transparent: true, opacity: 0.75 });
+  disposables.push(stringMat);
+  const bodyStrings = [0, 1, 2, 3, 4].map(() => { const m = new THREE.Mesh(unitCyl, stringMat); body.add(m); return m; });
+  body.traverse((o) => { o.raycast = () => {}; o.frustumCulled = false; });
+  group.add(body);
+  const _dir = new THREE.Vector3();
+  function put(m, a, b, r) {
+    _dir.subVectors(b, a);
+    const len = _dir.length();
+    m.position.copy(a).addScaledVector(_dir, 0.5);
+    m.scale.set(r, Math.max(len, 1e-4), r);
+    m.quaternion.setFromUnitVectors(UPV, _dir.normalize());
+  }
+  const V = () => new THREE.Vector3();
+  const P = { head: V(), neck: V(), chestTop: V(), hips: V(), shL: V(), shR: V(), elL: V(), elR: V(), waL: V(), waR: V(), hpL: V(), hpR: V(), knL: V(), knR: V(), ftL: V(), ftR: V() };
+  const fwd = V(), side = V(), barTop = V(), tmp = V();
+  let bodyYaw = null;
+  // the sand rises and falls; the puppet's feet stand on it where you are
+  const sandMeshes = [];
+  root.traverse((o) => {
+    if (!o.isMesh || HAND_NAME.test(o.name) || /^p{6,}/.test(o.name)) return;
+    const bb = new THREE.Box3().setFromObject(o);
+    if (bb.max.x - bb.min.x > 20 && bb.max.z - bb.min.z > 20) sandMeshes.push(o);
+  });
+  const sandRay = new THREE.Raycaster();
+  sandRay.far = 80;
+  let sandAt = null, sandX = 1e9, sandZ = 1e9;
+  function sandUnder(x, z) {
+    if (Math.hypot(x - sandX, z - sandZ) < 0.2 && sandAt !== null) return sandAt;
+    sandX = x; sandZ = z;
+    sandRay.set(new THREE.Vector3(x, spawnY + 40, z), DOWN);
+    const hit = sandRay.intersectObjects(sandMeshes, false)[0];
+    sandAt = hit ? hit.point.y : spawnY;
+    return sandAt;
+  }
+  let footY = null;
+  function updateMirrorPuppet(camera) {
+    if (!camera) return;
+    const xr = !!camera.userData?.xr || getHands().length > 0;
+    const want = climbY > 0.05 ? groundNow : Math.max(groundNow, sandUnder(pHead.x, pHead.z));
+    footY = footY === null ? want : footY + (want - footY) * (1 - Math.exp(-8 * puppetDt));
+    const foot = footY;
+    const H = Math.max(1.2, pHead.y - foot); // eye above the ground
+    const k = H / 1.62;
+    // which way you face (your head), the body following a little behind
+    fwd.set(0, 0, -1).applyQuaternion(pQ).setY(0);
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+    fwd.normalize();
+    const yaw = Math.atan2(fwd.x, fwd.z);
+    if (bodyYaw === null) bodyYaw = yaw;
+    let dy = yaw - bodyYaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    bodyYaw += dy * (1 - Math.exp(-5 * puppetDt));
+    fwd.set(Math.sin(bodyYaw), 0, Math.cos(bodyYaw));
+    side.set(fwd.z, 0, -fwd.x); // to the puppet's left
+    const ph = stepPhase * Math.PI;
+    const swing = Math.sin(ph) * moving;
+    const at = (base, f, l, up) => tmp.copy(base).addScaledVector(fwd, f).addScaledVector(side, l).add(new THREE.Vector3(0, up, 0));
+    const root0 = V().set(pHead.x, foot, pHead.z).addScaledVector(fwd, -0.06 * k);
+    P.head.copy(root0).setY(foot + H + 0.04 * k);
+    P.neck.copy(root0).setY(foot + H - 0.14 * k);
+    P.chestTop.copy(root0).setY(foot + H - 0.2 * k);
+    P.hips.copy(root0).setY(foot + H * 0.53);
+    P.shL.copy(at(P.chestTop, 0, 0.2 * k, -0.02 * k)); P.shR.copy(at(P.chestTop, 0, -0.2 * k, -0.02 * k));
+    P.hpL.copy(at(P.hips, 0, 0.1 * k, 0)); P.hpR.copy(at(P.hips, 0, -0.1 * k, 0));
+    // the hands: yours in the headset; on a screen they hang, and jerk up in
+    // turn with each tug, as the strings on them are pulled
+    if (xr && pEnds[0] && pEnds[1]) { P.waL.copy(pEnds[0]); P.waR.copy(pEnds[1]); }
+    else {
+      P.waL.copy(at(P.shL, 0.1 * k + swing * 0.08 * k, 0.06 * k, -0.62 * k + Math.max(0, Math.sin(ph)) * 0.16 * k * moving));
+      P.waR.copy(at(P.shR, 0.1 * k - swing * 0.08 * k, -0.06 * k, -0.62 * k + Math.max(0, -Math.sin(ph)) * 0.16 * k * moving));
+    }
+    [['shL', 'waL', 'elL', 1], ['shR', 'waR', 'elR', -1]].forEach(([a, b, e, sgn]) => {
+      P[e].copy(P[a]).lerp(P[b], 0.5).addScaledVector(side, 0.05 * k * sgn).add(new THREE.Vector3(0, -0.04 * k, 0)).addScaledVector(fwd, -0.03 * k);
+    });
+    // legs: each lifted on its string in turn, stiffly, as a puppet walks
+    [['hpL', 'knL', 'ftL', 1], ['hpR', 'knR', 'ftR', -1]].forEach(([h, kn, ft, sgn]) => {
+      const sw = swing * sgn;
+      const lift = Math.max(0, sw) * 0.16 * k;
+      P[ft].copy(P[h]).setY(foot + 0.04 * k + lift * 0.6).addScaledVector(fwd, sw * 0.22 * k);
+      P[kn].copy(P[h]).lerp(P[ft], 0.5).addScaledVector(fwd, 0.05 * k + lift * 0.5).add(new THREE.Vector3(0, lift * 0.4, 0));
+    });
+    head.position.copy(P.head); head.scale.set(0.11 * k, 0.135 * k, 0.12 * k);
+    head.quaternion.copy(pQ);
+    put(neck, P.neck, P.head, 0.035 * k);
+    put(chest, P.hips.clone().add(new THREE.Vector3(0, 0.12 * k, 0)), P.chestTop, 0.15 * k);
+    put(hipsM, P.hips.clone().add(new THREE.Vector3(0, -0.04 * k, 0)), P.hips.clone().add(new THREE.Vector3(0, 0.14 * k, 0)), 0.13 * k);
+    put(limbs.uaL, P.shL, P.elL, 0.048 * k); put(limbs.faL, P.elL, P.waL, 0.042 * k);
+    put(limbs.uaR, P.shR, P.elR, 0.048 * k); put(limbs.faR, P.elR, P.waR, 0.042 * k);
+    put(limbs.thL, P.hpL, P.knL, 0.062 * k); put(limbs.shL, P.knL, P.ftL, 0.052 * k);
+    put(limbs.thR, P.hpR, P.knR, 0.062 * k); put(limbs.shR, P.knR, P.ftR, 0.052 * k);
+    Object.entries(joints).forEach(([n, m]) => {
+      m.position.copy(P[n]);
+      m.scale.setScalar((n.startsWith('wa') ? 0.055 : n.startsWith('ft') ? 0.065 : 0.06) * k);
+    });
+    // its strings: head, both wrists, both knees, up out of sight to the
+    // control bar above, which sways after you
+    barTop.copy(P.head).add(new THREE.Vector3(0, 2.4 * k, 0)).addScaledVector(fwd, -swing * 0.06 - 0.05);
+    const ends = [P.head.clone().add(new THREE.Vector3(0, 0.12 * k, 0)), P.waL, P.waR, P.knL, P.knR];
+    const offs = [[0, 0], [0.32, 0], [-0.32, 0], [0.16, 0.22], [-0.16, 0.22]];
+    ends.forEach((e, i) => {
+      const t = barTop.clone().addScaledVector(side, offs[i][0] * k).addScaledVector(fwd, offs[i][1] * k);
+      put(bodyStrings[i], e, t, 0.0045 * k);
+    });
+  }
+  // the puppet is there only while the glass draws its picture, and your own
+  // strings (the ones you see from inside) step aside for it
+  const drawGlass = glass.onBeforeRender;
+  const glassPos = new THREE.Vector3();
+  let glassFrame = 0;
+  glass.onBeforeRender = function (renderer, scene, cam) {
+    glassFrame++;
+    glass.getWorldPosition(glassPos);
+    const far = cam.getWorldPosition(new THREE.Vector3()).distanceTo(glassPos) > 22;
+    if (far || (small && !renderer.xr.isPresenting && glassFrame % 2)) return;
+    const was = puppet.visible;
+    body.visible = true;
+    puppet.visible = false;
+    drawGlass.call(this, renderer, scene, cam);
+    body.visible = false;
+    puppet.visible = was;
+  };
+
   let tShadow = 0;
   let phoneHook = null;
   let lastRigX = null;
@@ -918,6 +1137,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
       tShadow += delta;
       puppetDt = Math.min(delta, 0.1);
       updatePuppet(camera, tShadow);
+      updateMirrorPuppet(camera);
       if (phoneEyes.length && camera) {
         camera.getWorldPosition(eyeCam);
         // nearer than about 4 m to the telephone, they open
@@ -960,7 +1180,12 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
           rig.position.z = lastRigZ + dz * pull * 1.35;
         }
       }
-      rig.position.y = spawnY + (xr ? 0 : Math.abs(Math.sin(stepPhase * Math.PI)) * 0.07 * moving + Math.sin(tShadow * 0.7) * 0.012);
+      // up onto the two small peaks as you walk onto them
+      const rock = rockUnder(rig.position.x, rig.position.z);
+      climbY += (rock - climbY) * (1 - Math.exp(-(rock > climbY ? 7 : 5) * puppetDt));
+      groundNow = spawnY + climbY;
+      rig.position.y = groundNow + (xr ? 0 : SCREEN_LIFT + Math.abs(Math.sin(stepPhase * Math.PI)) * 0.07 * moving + Math.sin(tShadow * 0.7) * 0.012);
+      rig.userData.p2Ground = groundNow;
       rig.rotation.z = xr ? 0 : Math.sin(stepPhase * Math.PI) * 0.035 * moving + Math.sin(tShadow * 0.45) * 0.006;
       for (const c of colliders) {
         const ex = rig.position.x - c.x;
@@ -972,6 +1197,7 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
         rig.position.z = c.z + (ez / e) * c.r;
       }
       peaks.forEach((pk) => {
+        if (pk.climb) return;
         const ex = rig.position.x - pk.x;
         const ez = rig.position.z - pk.z;
         const e = Math.hypot(ex, ez);
