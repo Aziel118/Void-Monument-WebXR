@@ -1105,6 +1105,41 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
   }
   // the puppet is there only while the glass draws its picture, and your own
   // strings (the ones you see from inside) step aside for it
+  // the sky in the glass: three.js draws the background through the mirror's
+  // tilted clip plane, which cut a vertical seam into it. So while the glass
+  // draws, the sky picture is put on a far sphere round the mirror's eye
+  // instead, read exactly as the background reads it.
+  const skyBallMat = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: null } },
+    side: THREE.BackSide,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = (modelMatrix * vec4(position, 0.0)).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec2 uv = vec2(atan(d.z, d.x) * 0.1591549 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + 0.5);
+        gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const skyBall = new THREE.Mesh(new THREE.SphereGeometry(300, 48, 24), skyBallMat);
+  skyBall.renderOrder = -1000;
+  skyBall.frustumCulled = false;
+  skyBall.visible = false;
+  skyBall.raycast = () => {};
+  skyBall.onBeforeRender = (_r, _s, cam) => { cam.getWorldPosition(skyBall.position); skyBall.updateMatrixWorld(); };
+  group.add(skyBall);
+  disposables.push(skyBall.geometry, skyBallMat);
   const drawGlass = glass.onBeforeRender;
   const glassPos = new THREE.Vector3();
   let glassFrame = 0;
@@ -1114,11 +1149,15 @@ export function createHandForest(root, spawnPos, getHands = () => []) {
     const far = cam.getWorldPosition(new THREE.Vector3()).distanceTo(glassPos) > 22;
     if (far || (small && !renderer.xr.isPresenting && glassFrame % 2)) return;
     const was = puppet.visible;
+    const bg = scene.background;
+    const swapSky = !!bg?.isTexture && bg.mapping === THREE.EquirectangularReflectionMapping;
+    if (swapSky) { skyBallMat.uniforms.uMap.value = bg; scene.background = null; skyBall.visible = true; }
     body.visible = true;
     puppet.visible = false;
     drawGlass.call(this, renderer, scene, cam);
     body.visible = false;
     puppet.visible = was;
+    if (swapSky) { scene.background = bg; skyBall.visible = false; }
   };
 
   let tShadow = 0;
