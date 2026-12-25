@@ -376,6 +376,9 @@ export class SceneManager {
         const forest = createHandForest(root, spawn.position, () => this.getHandAnchors?.() ?? []);
         this.content.add(forest.object3D);
         this._activeEffects.push(forest);
+        // arriving, look straight ahead over the sand (the default aims at the
+        // ground 6 m off, which from the raised eye shows mostly sand)
+        spawn.lookAt = spawn.position.clone().addScaledVector(spawn.forward, 14).setY(spawn.position.y + 2.1);
 
         let sun = null;
         root.traverse((obj) => {
